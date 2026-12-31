@@ -115,11 +115,47 @@ struct ExplorerMenuCommands: Commands {
             }
         }
 
+        CommandGroup(replacing: .undoRedo) {
+            Button(workspace?.undoJournal.undoTitle ?? "Undo") {
+                if NSApp.keyWindow?.firstResponder is NSTextView {
+                    NSApp.sendAction(Selector(("undo:")), to: nil, from: nil)
+                } else {
+                    workspace?.undo()
+                }
+            }
+            .keyboardShortcut("z", modifiers: [.command])
+            .disabled(!(NSApp.keyWindow?.firstResponder is NSTextView) && !(workspace?.undoJournal.canUndo ?? false))
+
+            Button(workspace?.undoJournal.redoTitle ?? "Redo") {
+                if NSApp.keyWindow?.firstResponder is NSTextView {
+                    NSApp.sendAction(Selector(("redo:")), to: nil, from: nil)
+                } else {
+                    workspace?.redo()
+                }
+            }
+            .keyboardShortcut("z", modifiers: [.command, .shift])
+            .disabled(!(NSApp.keyWindow?.firstResponder is NSTextView) && !(workspace?.undoJournal.canRedo ?? false))
+
+            Button("Operation Journal...") {
+                workspace?.showOperationJournal = true
+            }
+            .keyboardShortcut("y", modifiers: [.command])
+        }
+
         CommandGroup(after: .pasteboard) {
             Button("Move Items Here (Finder Cut-Paste)") {
                 workspace?.paste(forceMove: true)
             }
             .keyboardShortcut("v", modifiers: [.command, .option])
+
+            Toggle("Verified Copy (SHA-256 Checksum)", isOn: Binding(
+                get: { workspace?.transferManager.verifiedCopyEnabled ?? false },
+                set: { workspace?.transferManager.verifiedCopyEnabled = $0 }
+            ))
+
+            Button("Show Transfer Queue") {
+                workspace?.transferManager.showQueuePanel.toggle()
+            }
 
             Button("Permanent Delete...") {
                 if let ws = workspace { ws.confirmPermanentDelete(ws.activePane.selection) }
@@ -266,9 +302,30 @@ struct MainExplorerWindowView: View {
             Divider()
             ExplorerStatusBar(workspace: workspace)
         }
+        .overlay(alignment: .bottomTrailing) {
+            FloatingTransferQueueView(manager: workspace.transferManager)
+        }
         .frame(minWidth: 960, minHeight: 540)
         .navigationTitle(displayName(workspace.activePane.current))
         .focusedSceneValue(\.workspace, workspace)
+        // Smart Conflict Resolution Sheet (Replace / Skip / Keep Both / Compare)
+        .sheet(
+            item: Binding<FileConflictPrompt?>(
+                get: { workspace.transferManager.activeConflict },
+                set: { newVal in
+                    if newVal == nil, let existing = workspace.transferManager.activeConflict {
+                        existing.resolve(decision: .cancel, applyToAll: true)
+                        workspace.transferManager.activeConflict = nil
+                    }
+                }
+            )
+        ) { conflict in
+            ConflictResolutionSheet(conflict: conflict)
+        }
+        // Multi-Step Undo / Redo Operation Journal Sheet
+        .sheet(isPresented: $workspace.showOperationJournal) {
+            OperationJournalSheet(journal: workspace.undoJournal)
+        }
         // Properties / Checksums / Permissions Sheet
         .sheet(item: $workspace.propertiesItem) { item in
             PropertiesInspectorSheet(item: item, workspace: workspace)

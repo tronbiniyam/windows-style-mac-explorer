@@ -608,6 +608,8 @@ final class ClickTracker {
 
 final class WorkspaceModel: ObservableObject {
     let clickTracker = ClickTracker()
+    let undoJournal = UndoRedoJournal()
+    let transferManager = TransferQueueManager()
     private static let defaultPins = ["Desktop", "Downloads", "Documents", "Pictures", "Movies", "Music"]
         .map { FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent($0).path }
 
@@ -647,6 +649,7 @@ final class WorkspaceModel: ObservableObject {
     @Published var showSelectPatternAlert: Bool = false
     @Published var selectPatternText: String = "*.*"
     @Published var pendingPermanentDeleteIDs: Set<String>?
+    @Published var showOperationJournal: Bool = false
 
     private var cancellables: Set<AnyCancellable> = []
 
@@ -665,6 +668,32 @@ final class WorkspaceModel: ObservableObject {
 
         p1.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
         p2.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
+        undoJournal.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
+        transferManager.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
+
+        undoJournal.onAfterUndoOrRedo = { [weak self] in
+            self?.reloadAll()
+        }
+        undoJournal.onError = { [weak self] msg in
+            self?.errorMessage = msg
+        }
+
+        transferManager.undoJournal = undoJournal
+        transferManager.onError = { [weak self] msg in
+            self?.errorMessage = msg
+        }
+        transferManager.onQueueStateChanged = { [weak self] busy, status in
+            guard let self else { return }
+            self.isBusy = busy
+            self.operationStatus = status
+        }
+        transferManager.onTransferFinishedSelectInFolder = { [weak self] folder, createdPaths in
+            guard let self else { return }
+            self.reloadAll()
+            if self.activePane.current.standardizedFileURL.path == folder.standardizedFileURL.path && !createdPaths.isEmpty {
+                self.activePane.selection = createdPaths
+            }
+        }
 
         // Watch external USB / DMG / Network volume mounts, unmounts, and renames in real time
         let wsNC = NSWorkspace.shared.notificationCenter
@@ -694,6 +723,51 @@ final class WorkspaceModel: ObservableObject {
         primaryPane.reload()
         if showDualPane { secondaryPane.reload() }
         treeRefreshToken = UUID()
+    }
+
+    func undo() {
+        undoJournal.undo()
+    }
+
+    func redo() {
+        undoJournal.redo()
+    }
+
+    private static func performCaseSafeMove(from source: URL, to target: URL) throws {
+        if source.deletingLastPathComponent().standardizedFileURL.path == target.deletingLastPathComponent().standardizedFileURL.path,
+           source.lastPathComponent.caseInsensitiveCompare(target.lastPathComponent) == .orderedSame {
+            let tempURL = source.deletingLastPathComponent().appendingPathComponent(".undo-case-\(UUID().uuidString)")
+            try FileManager.default.moveItem(at: source, to: tempURL)
+            try FileManager.default.moveItem(at: tempURL, to: target)
+        } else {
+            try FileManager.default.moveItem(at: source, to: target)
+        }
+    }
+
+    private func recordCreatedItemsUndo(urls: [URL], title: String, icon: String) {
+        guard !urls.isEmpty else { return }
+        var trashedPairs: [(original: URL, trashed: URL)] = []
+        undoJournal.record(
+            title: title,
+            icon: icon,
+            undo: {
+                trashedPairs.removeAll()
+                for u in urls where itemExistsIncludingBrokenSymlink(u) {
+                    var res: NSURL?
+                    try FileManager.default.trashItem(at: u, resultingItemURL: &res)
+                    if let t = res as URL? {
+                        trashedPairs.append((u, t))
+                    }
+                }
+                return "Undid \(title)"
+            },
+            redo: {
+                for pair in trashedPairs where itemExistsIncludingBrokenSymlink(pair.trashed) {
+                    try FileManager.default.moveItem(at: pair.trashed, to: pair.original)
+                }
+                return "Redid \(title)"
+            }
+        )
     }
 
     // MARK: Open, Quick Look, Reveal, Package Contents
@@ -836,6 +910,7 @@ final class WorkspaceModel: ObservableObject {
         let url = uniqueURL("New folder", in: folder)
         do {
             try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+            recordCreatedItemsUndo(urls: [url], title: "New Folder", icon: "folder.badge.plus")
             reloadAll()
             if folder.path == activePane.current.path {
                 activePane.selection = [url.path]
@@ -855,6 +930,7 @@ final class WorkspaceModel: ObservableObject {
             if template == .shell || template == .python {
                 try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
             }
+            recordCreatedItemsUndo(urls: [url], title: "New File \"\(url.lastPathComponent)\"", icon: "doc.badge.plus")
             reloadAll()
             activePane.selection = [url.path]
             startRename(url.path)
@@ -873,6 +949,7 @@ final class WorkspaceModel: ObservableObject {
         let url = uniqueURL(rawName, in: folder)
         do {
             try Data().write(to: url)
+            recordCreatedItemsUndo(urls: [url], title: "New File \"\(url.lastPathComponent)\"", icon: "doc.badge.plus")
             reloadAll()
             activePane.selection = [url.path]
         } catch {
@@ -901,7 +978,8 @@ final class WorkspaceModel: ObservableObject {
 
     func rename(_ id: String, to newName: String) {
         let source = URL(fileURLWithPath: id)
-        guard newName != source.lastPathComponent else { return }
+        let oldName = source.lastPathComponent
+        guard newName != oldName else { return }
         guard isValidSingleFilename(newName) else {
             errorMessage = "A name can't be empty, \".\", \"..\", or contain \"/\"."
             return
@@ -909,13 +987,19 @@ final class WorkspaceModel: ObservableObject {
         let dir = source.deletingLastPathComponent()
         let target = dir.appendingPathComponent(newName)
         do {
-            if source.lastPathComponent.caseInsensitiveCompare(newName) == .orderedSame {
-                let tempURL = dir.appendingPathComponent(".rename-\(UUID().uuidString)")
-                try FileManager.default.moveItem(at: source, to: tempURL)
-                try FileManager.default.moveItem(at: tempURL, to: target)
-            } else {
-                try FileManager.default.moveItem(at: source, to: target)
-            }
+            try Self.performCaseSafeMove(from: source, to: target)
+            undoJournal.record(
+                title: "Rename \"\(oldName)\" → \"\(newName)\"",
+                icon: "pencil",
+                undo: {
+                    try Self.performCaseSafeMove(from: target, to: source)
+                    return "Renamed back to \"\(oldName)\""
+                },
+                redo: {
+                    try Self.performCaseSafeMove(from: source, to: target)
+                    return "Renamed to \"\(newName)\""
+                }
+            )
             reloadAll()
             activePane.selection = [target.path]
         } catch {
@@ -925,6 +1009,8 @@ final class WorkspaceModel: ObservableObject {
 
     func applyBatchRename(items: [FileItem], config: BatchRenameConfig) {
         var newSelection: Set<String> = []
+        var renamedPairs: [(oldURL: URL, newURL: URL)] = []
+
         for (idx, item) in items.enumerated() {
             let proposed = config.previewName(for: item.name, index: idx, isFolder: item.isFolder)
             guard proposed != item.name, isValidSingleFilename(proposed) else {
@@ -933,22 +1019,42 @@ final class WorkspaceModel: ObservableObject {
             }
             let dir = item.url.deletingLastPathComponent()
             do {
+                let finalDest: URL
                 if item.name.caseInsensitiveCompare(proposed) == .orderedSame {
-                    let tempURL = dir.appendingPathComponent(".batch-\(UUID().uuidString)")
-                    let finalDest = dir.appendingPathComponent(proposed)
-                    try FileManager.default.moveItem(at: item.url, to: tempURL)
-                    try FileManager.default.moveItem(at: tempURL, to: finalDest)
-                    newSelection.insert(finalDest.path)
+                    finalDest = dir.appendingPathComponent(proposed)
+                    try Self.performCaseSafeMove(from: item.url, to: finalDest)
                 } else {
-                    let dest = uniqueURL(proposed, in: dir)
-                    try FileManager.default.moveItem(at: item.url, to: dest)
-                    newSelection.insert(dest.path)
+                    finalDest = uniqueURL(proposed, in: dir)
+                    try FileManager.default.moveItem(at: item.url, to: finalDest)
                 }
+                renamedPairs.append((item.url, finalDest))
+                newSelection.insert(finalDest.path)
             } catch {
                 errorMessage = error.localizedDescription
                 break
             }
         }
+
+        if !renamedPairs.isEmpty {
+            let pairs = renamedPairs
+            undoJournal.record(
+                title: "Batch Rename \(itemCount(pairs.count))",
+                icon: "character.cursor.ibeam",
+                undo: {
+                    for pair in pairs.reversed() {
+                        try Self.performCaseSafeMove(from: pair.newURL, to: pair.oldURL)
+                    }
+                    return "Undid Batch Rename (\(itemCount(pairs.count)))"
+                },
+                redo: {
+                    for pair in pairs {
+                        try Self.performCaseSafeMove(from: pair.oldURL, to: pair.newURL)
+                    }
+                    return "Redid Batch Rename (\(itemCount(pairs.count)))"
+                }
+            )
+        }
+
         reloadAll()
         activePane.selection = newSelection
     }
@@ -999,16 +1105,19 @@ final class WorkspaceModel: ObservableObject {
         guard !ids.isEmpty, activePane.isRealDirectory else { return }
         let folder = activePane.current
         var created: Set<String> = []
+        var createdURLs: [URL] = []
         for id in ids.sorted() {
             let src = URL(fileURLWithPath: id)
             let linkURL = uniqueURL("\(src.lastPathComponent) - Shortcut", in: folder)
             do {
                 try FileManager.default.createSymbolicLink(at: linkURL, withDestinationURL: src)
                 created.insert(linkURL.path)
+                createdURLs.append(linkURL)
             } catch {
                 errorMessage = error.localizedDescription
             }
         }
+        recordCreatedItemsUndo(urls: createdURLs, title: "Create Shortcut (\(itemCount(createdURLs.count)))", icon: "arrowshape.turn.up.left")
         reloadAll()
         if !created.isEmpty { activePane.selection = created }
     }
@@ -1047,65 +1156,60 @@ final class WorkspaceModel: ObservableObject {
     }
 
     private func placeAsync(_ sources: [URL], in folder: URL, move: Bool, suffixCopyLabel: Bool = false) {
-        isBusy = true
-        operationStatus = "\(move ? "Moving" : "Copying") \(itemCount(sources.count))..."
-        Task.detached(priority: .userInitiated) { [weak self] in
-            var lastError: String?
-            var createdPaths: Set<String> = []
-
-            for (index, source) in sources.enumerated() {
-                if move && source.deletingLastPathComponent().standardizedFileURL.path == folder.standardizedFileURL.path {
-                    continue
-                }
-                let statusMsg = "\(move ? "Moving" : "Copying") (\(index + 1)/\(sources.count)): \(source.lastPathComponent)"
-                await MainActor.run { [weak self] in self?.operationStatus = statusMsg }
-
-                let baseName: String
-                if suffixCopyLabel {
-                    let ext = source.pathExtension
-                    let stem = ext.isEmpty ? source.lastPathComponent : source.deletingPathExtension().lastPathComponent
-                    baseName = ext.isEmpty ? "\(stem) copy" : "\(stem) copy.\(ext)"
-                } else {
-                    baseName = source.lastPathComponent
-                }
-                let target = uniqueURL(baseName, in: folder)
-                do {
-                    if move {
-                        try FileManager.default.moveItem(at: source, to: target)
-                    } else {
-                        try FileManager.default.copyItem(at: source, to: target)
-                    }
-                    createdPaths.insert(target.path)
-                } catch {
-                    lastError = error.localizedDescription
-                }
-            }
-
-            let finalError = lastError
-            let finalCreated = createdPaths
-            await MainActor.run { [weak self] in
-                guard let self else { return }
-                self.isBusy = false
-                self.operationStatus = nil
-                if let finalError { self.errorMessage = finalError }
-                self.reloadAll()
-                if self.activePane.current.path == folder.path && !finalCreated.isEmpty {
-                    self.activePane.selection = finalCreated
-                }
-            }
-        }
+        let kind: TransferJob.Kind = suffixCopyLabel ? .duplicate : (move ? .move : .copy)
+        _ = transferManager.enqueue(
+            kind: kind,
+            sources: sources,
+            to: folder,
+            suffixCopyLabel: suffixCopyLabel
+        )
     }
 
     // MARK: Trash & Permanent Delete
 
     func trash(_ ids: Set<FileItem.ID>) {
         guard !ids.isEmpty else { return }
-        for id in ids {
+        var trashedPairs: [(original: URL, trashed: URL)] = []
+        for id in ids.sorted() {
+            let origURL = URL(fileURLWithPath: id)
+            var resulting: NSURL?
             do {
-                try FileManager.default.trashItem(at: URL(fileURLWithPath: id), resultingItemURL: nil)
+                try FileManager.default.trashItem(at: origURL, resultingItemURL: &resulting)
+                if let trashedURL = resulting as URL? {
+                    trashedPairs.append((origURL, trashedURL))
+                }
             } catch {
                 errorMessage = error.localizedDescription
             }
+        }
+        if !trashedPairs.isEmpty {
+            var activePairs = trashedPairs
+            let label = "Move to Trash (\(itemCount(activePairs.count)))"
+            undoJournal.record(
+                title: label,
+                icon: "trash",
+                undo: {
+                    for pair in activePairs where itemExistsIncludingBrokenSymlink(pair.trashed) {
+                        let restoreTarget = itemExistsIncludingBrokenSymlink(pair.original)
+                            ? uniqueURL(pair.original.lastPathComponent, in: pair.original.deletingLastPathComponent())
+                            : pair.original
+                        try FileManager.default.moveItem(at: pair.trashed, to: restoreTarget)
+                    }
+                    return "Restored \(itemCount(activePairs.count)) from Trash"
+                },
+                redo: {
+                    var updated: [(original: URL, trashed: URL)] = []
+                    for pair in activePairs where itemExistsIncludingBrokenSymlink(pair.original) {
+                        var newTrash: NSURL?
+                        try FileManager.default.trashItem(at: pair.original, resultingItemURL: &newTrash)
+                        if let t = newTrash as URL? {
+                            updated.append((pair.original, t))
+                        }
+                    }
+                    activePairs = updated
+                    return "Moved \(itemCount(updated.count)) back to Trash"
+                }
+            )
         }
         reloadAll()
     }
@@ -1250,59 +1354,123 @@ final class WorkspaceModel: ObservableObject {
 
     // MARK: Finder Color Tags & Permissions
 
+    private static func writeTagList(_ names: [String], to id: String) throws {
+        let nsURL = URL(fileURLWithPath: id) as NSURL
+        nsURL.removeAllCachedResourceValues()
+        try nsURL.setResourceValue(names as NSArray, forKey: .tagNamesKey)
+        if names.isEmpty {
+            try? nsURL.setResourceValue(0, forKey: .labelNumberKey)
+            _ = removexattr(id, "com.apple.metadata:_kMDItemUserTags", XATTR_NOFOLLOW)
+        }
+        nsURL.removeAllCachedResourceValues()
+    }
+
     func toggleTag(_ tag: FinderTag, on ids: Set<FileItem.ID>) {
         guard !ids.isEmpty else { return }
-        for id in ids {
+        var snapshots: [(id: String, before: [String], after: [String])] = []
+
+        for id in ids.sorted() {
             let nsURL = URL(fileURLWithPath: id) as NSURL
             nsURL.removeAllCachedResourceValues()
             var existingObj: AnyObject?
             try? nsURL.getResourceValue(&existingObj, forKey: .tagNamesKey)
-            var names = (existingObj as? [String]) ?? []
-            if names.contains(where: { FinderTag.from(name: $0) == tag }) {
-                names.removeAll { FinderTag.from(name: $0) == tag }
+            let before = (existingObj as? [String]) ?? []
+            var after = before
+            if after.contains(where: { FinderTag.from(name: $0) == tag }) {
+                after.removeAll { FinderTag.from(name: $0) == tag }
             } else {
-                names.append(tag.rawValue)
+                after.append(tag.rawValue)
             }
             do {
-                try nsURL.setResourceValue(names as NSArray, forKey: .tagNamesKey)
-                if names.isEmpty {
-                    try? nsURL.setResourceValue(0, forKey: .labelNumberKey)
-                    _ = removexattr(id, "com.apple.metadata:_kMDItemUserTags", XATTR_NOFOLLOW)
-                }
-                nsURL.removeAllCachedResourceValues()
+                try Self.writeTagList(after, to: id)
+                snapshots.append((id, before, after))
             } catch {
                 errorMessage = error.localizedDescription
             }
+        }
+
+        if !snapshots.isEmpty {
+            let captured = snapshots
+            undoJournal.record(
+                title: "Tag \(tag.rawValue) (\(itemCount(captured.count)))",
+                icon: "tag.fill",
+                undo: {
+                    for s in captured { try Self.writeTagList(s.before, to: s.id) }
+                    return "Reverted Finder Tags"
+                },
+                redo: {
+                    for s in captured { try Self.writeTagList(s.after, to: s.id) }
+                    return "Re-applied Finder Tag \(tag.rawValue)"
+                }
+            )
         }
         reloadAll()
     }
 
     func clearTags(on ids: Set<FileItem.ID>) {
-        for id in ids {
+        var snapshots: [(id: String, before: [String])] = []
+        for id in ids.sorted() {
             let nsURL = URL(fileURLWithPath: id) as NSURL
-            try? nsURL.setResourceValue([] as NSArray, forKey: .tagNamesKey)
-            try? nsURL.setResourceValue(0, forKey: .labelNumberKey)
-            _ = removexattr(id, "com.apple.metadata:_kMDItemUserTags", XATTR_NOFOLLOW)
             nsURL.removeAllCachedResourceValues()
+            var existingObj: AnyObject?
+            try? nsURL.getResourceValue(&existingObj, forKey: .tagNamesKey)
+            let before = (existingObj as? [String]) ?? []
+            try? Self.writeTagList([], to: id)
+            if !before.isEmpty {
+                snapshots.append((id, before))
+            }
+        }
+        if !snapshots.isEmpty {
+            let captured = snapshots
+            undoJournal.record(
+                title: "Clear Finder Tags (\(itemCount(captured.count)))",
+                icon: "tag.slash",
+                undo: {
+                    for s in captured { try Self.writeTagList(s.before, to: s.id) }
+                    return "Restored cleared Finder Tags"
+                },
+                redo: {
+                    for s in captured { try Self.writeTagList([], to: s.id) }
+                    return "Cleared Finder Tags"
+                }
+            )
         }
         reloadAll()
     }
 
+    private static func applyPosixAndLock(url: URL, posixMode: Int, isLocked: Bool) throws {
+        var unlockVals = URLResourceValues()
+        unlockVals.isUserImmutable = false
+        var mutableURL = url
+        try? mutableURL.setResourceValues(unlockVals)
+
+        try FileManager.default.setAttributes([.posixPermissions: posixMode], ofItemAtPath: url.path)
+
+        if isLocked {
+            var lockVals = URLResourceValues()
+            lockVals.isUserImmutable = true
+            try mutableURL.setResourceValues(lockVals)
+        }
+    }
+
     func updatePermissions(for url: URL, posixMode: Int, isLocked: Bool) {
+        let previous = FileItem(url)
+        let oldMode = previous.posixPermissions & 0o777
+        let oldLock = previous.isLocked
         do {
-            // Unlock first if currently locked so chmod succeeds
-            var resourceValues = URLResourceValues()
-            resourceValues.isUserImmutable = false
-            var mutableURL = url
-            try? mutableURL.setResourceValues(resourceValues)
-
-            try FileManager.default.setAttributes([.posixPermissions: posixMode], ofItemAtPath: url.path)
-
-            if isLocked {
-                var lockVals = URLResourceValues()
-                lockVals.isUserImmutable = true
-                try mutableURL.setResourceValues(lockVals)
-            }
+            try Self.applyPosixAndLock(url: url, posixMode: posixMode, isLocked: isLocked)
+            undoJournal.record(
+                title: "Permissions on \"\(url.lastPathComponent)\"",
+                icon: "checkmark.shield",
+                undo: {
+                    try Self.applyPosixAndLock(url: url, posixMode: oldMode, isLocked: oldLock)
+                    return "Restored permissions on \"\(url.lastPathComponent)\""
+                },
+                redo: {
+                    try Self.applyPosixAndLock(url: url, posixMode: posixMode, isLocked: isLocked)
+                    return "Re-applied permissions on \"\(url.lastPathComponent)\""
+                }
+            )
             reloadAll()
             propertiesItem = FileItem(url)
         } catch {

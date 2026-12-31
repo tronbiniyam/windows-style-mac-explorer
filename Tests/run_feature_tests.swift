@@ -34,6 +34,7 @@ final class TestHarness {
     }
 
     func runAll() async {
+        setbuf(stdout, nil)
         print("=== STARTING FULL WINDOWS EXPLORER + MACOS FINDER TEST SUITE ===\n")
 
         let sandbox = FileManager.default.temporaryDirectory
@@ -63,6 +64,7 @@ final class TestHarness {
         await test10_UIViewsInstantiationSmokeTest(in: sandbox)
         await test11_DialogsInspectorDualPaneAndWindowIntegration(in: sandbox)
         await test12_RealTimeExternalFilesystemWatcher(in: sandbox)
+        await test13_UndoRedoTransferQueueSmartConflictsAndVerifiedCopy(in: sandbox)
 
         print("\n========================================================")
         print("TEST SUMMARY: \(passed) passed, \(failed) failed")
@@ -606,6 +608,153 @@ final class TestHarness {
             !pane.visible.contains(where: { $0.name == "live_download.pdf" })
         }
         check(removed, "Externally deleted file disappears automatically in real time")
+    }
+
+    // 13. Multi-Step Undo/Redo Journal, Transfer Queue Pause/Resume/Graph, Smart Conflicts & Verified SHA-256 Copy
+    func test13_UndoRedoTransferQueueSmartConflictsAndVerifiedCopy(in root: URL) async {
+        print("[13/13] Testing Multi-Step Undo/Redo (⌘Z), Transfer Queue, Smart Conflicts & Verified SHA-256 Copy...")
+        let dir = root.appendingPathComponent("t13_undo_src")
+        let dst = root.appendingPathComponent("t13_undo_dst")
+        try! FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try! FileManager.default.createDirectory(at: dst, withIntermediateDirectories: true)
+
+        let ws = WorkspaceModel()
+        ws.primaryPane.go(to: dir)
+
+        // 1) Undo & Redo: New Folder -> Custom File -> Rename -> Finder Tag -> Permissions -> Trash
+        ws.newFolder()
+        let folderPath = dir.appendingPathComponent("New folder").path
+        check(FileManager.default.fileExists(atPath: folderPath), "Created folder before undo")
+        ws.undo()
+        check(!FileManager.default.fileExists(atPath: folderPath), "⌘Z Undo removes newly created folder")
+        ws.redo()
+        check(FileManager.default.fileExists(atPath: folderPath), "⇧⌘Z Redo restores created folder")
+
+        ws.createCustomFile(named: "journal_note.txt", in: dir)
+        let noteURL = dir.appendingPathComponent("journal_note.txt")
+        try! Data("precious content".utf8).write(to: noteURL)
+
+        // Multi-step stack: Rename -> Tag -> chmod+lock -> Undo 3 steps -> Redo 3 steps
+        ws.rename(noteURL.path, to: "renamed_note.txt")
+        let renamedURL = dir.appendingPathComponent("renamed_note.txt")
+        ws.toggleTag(.purple, on: [renamedURL.path])
+        ws.updatePermissions(for: renamedURL, posixMode: 0o750, isLocked: true)
+
+        check(FileItem(renamedURL).isLocked && FileItem(renamedURL).tags.contains(.purple), "Applied Rename + Purple Tag + Lock")
+
+        ws.undo() // Undo permissions & lock
+        check(!FileItem(renamedURL).isLocked && (FileItem(renamedURL).posixPermissions & 0o777) == 0o644, "Undo step 1 reverts POSIX permissions & lock")
+        ws.undo() // Undo Purple tag
+        check(!FileItem(renamedURL).tags.contains(.purple), "Undo step 2 reverts Finder Purple tag")
+        ws.undo() // Undo Rename
+        check(FileManager.default.fileExists(atPath: noteURL.path) && !FileManager.default.fileExists(atPath: renamedURL.path), "Undo step 3 reverts filename back to journal_note.txt")
+
+        ws.redo() // Redo Rename
+        ws.redo() // Redo Tag
+        check(FileManager.default.fileExists(atPath: renamedURL.path) && FileItem(renamedURL).tags.contains(.purple), "Multi-step Redo re-applies Rename and Purple tag")
+
+        // Undo & Redo of Move to Trash!
+        ws.trash([renamedURL.path])
+        check(!FileManager.default.fileExists(atPath: renamedURL.path), "File moved to macOS Trash")
+        ws.undo()
+        check(
+            (try? String(contentsOf: renamedURL, encoding: .utf8)) == "precious content",
+            "⌘Z Undo restores deleted file straight out of macOS Trash with intact contents"
+        )
+
+        // 2) Chunked Streaming Copy + Pause/Resume + SHA-256 Verified Copy + Undo/Redo of Copy
+        let largeSrc = dir.appendingPathComponent("payload_3mb.bin")
+        let payloadBytes = Data((0..<(3 * 1_048_576)).map { UInt8($0 & 0xFF) })
+        try! payloadBytes.write(to: largeSrc)
+
+        ws.transferManager.verifiedCopyEnabled = true
+        let job = ws.transferManager.enqueue(kind: .copy, sources: [largeSrc], to: dst)
+
+        // Exercise Pause & Resume
+        ws.transferManager.togglePause(job)
+        check(job.state == .paused, "TransferQueueManager pauses active job")
+        ws.transferManager.togglePause(job)
+
+        let finished = await waitUntil(timeout: 10.0) { job.state.isTerminal }
+        let copiedLarge = dst.appendingPathComponent("payload_3mb.bin")
+        check(finished && job.state == .completed, "3 MB chunked transfer completes after pause/resume")
+        check(job.verifiedFilesCount == 1, "Verified Copy confirms SHA-256 disk readback match (verifiedFilesCount == 1)")
+        check(
+            (try? computeSHA256Only(for: largeSrc)) == (try? computeSHA256Only(for: copiedLarge)),
+            "Source and destination 3 MB files have identical SHA-256 digests"
+        )
+
+        // Undo & Redo the Verified Copy!
+        ws.undo()
+        check(!FileManager.default.fileExists(atPath: copiedLarge.path), "⌘Z Undo removes copied destination file")
+        ws.redo()
+        check(FileManager.default.fileExists(atPath: copiedLarge.path), "⇧⌘Z Redo restores copied destination file")
+
+        // 3) Smart Conflict Resolution: Compare (SHA-256 + Text Diff), Skip, Keep Both, Replace + Undo of Replace!
+        let conflictSrc = dir.appendingPathComponent("config.ini")
+        let conflictDst = dst.appendingPathComponent("config.ini")
+        try! Data("host=prod.server\nport=8080\n".utf8).write(to: conflictSrc)
+        try! Data("host=dev.local\nport=8080\n".utf8).write(to: conflictDst)
+
+        // 3a) Conflict -> Compare + Skip
+        let skipJob = ws.transferManager.enqueue(kind: .copy, sources: [conflictSrc], to: dst, verifyChecksum: false)
+        let gotPrompt1 = await waitUntil(timeout: 4.0) { ws.transferManager.activeConflict != nil }
+        check(gotPrompt1 && skipJob.state == .awaitingConflict, "Name collision suspends job and opens Smart Conflict prompt")
+
+        if let prompt1 = ws.transferManager.activeConflict {
+            prompt1.runComparison()
+            let compared = await waitUntil(timeout: 4.0) { prompt1.comparison != nil }
+            check(
+                compared && prompt1.comparison?.areIdentical == false && !(prompt1.comparison?.textDiffLines?.isEmpty ?? true),
+                "Smart Conflict Compare computes SHA-256 hashes and inline +/- text diff lines"
+            )
+            prompt1.resolve(decision: .skip, applyToAll: false)
+        }
+        _ = await waitUntil(timeout: 4.0) { skipJob.state.isTerminal }
+        check(
+            (try? String(contentsOf: conflictDst, encoding: .utf8)) == "host=dev.local\nport=8080\n",
+            "Conflict 'Skip' preserves existing destination file untouched"
+        )
+
+        // 3b) Conflict -> Keep Both
+        let keepBothJob = ws.transferManager.enqueue(kind: .copy, sources: [conflictSrc], to: dst, verifyChecksum: false)
+        _ = await waitUntil(timeout: 4.0) { ws.transferManager.activeConflict != nil }
+        ws.transferManager.activeConflict?.resolve(decision: .keepBoth, applyToAll: false)
+        _ = await waitUntil(timeout: 4.0) { keepBothJob.state.isTerminal }
+        let keptSecond = dst.appendingPathComponent("config (2).ini")
+        check(
+            (try? String(contentsOf: conflictDst, encoding: .utf8)) == "host=dev.local\nport=8080\n" &&
+            (try? String(contentsOf: keptSecond, encoding: .utf8)) == "host=prod.server\nport=8080\n",
+            "Conflict 'Keep Both' creates 'config (2).ini' alongside existing 'config.ini'"
+        )
+
+        // 3c) Conflict -> Replace + Undo restores the overwritten destination file from Trash!
+        let replaceJob = ws.transferManager.enqueue(kind: .copy, sources: [conflictSrc], to: dst, verifyChecksum: false)
+        _ = await waitUntil(timeout: 4.0) { ws.transferManager.activeConflict != nil }
+        ws.transferManager.activeConflict?.resolve(decision: .replace, applyToAll: false)
+        _ = await waitUntil(timeout: 4.0) { replaceJob.state.isTerminal }
+        check(
+            (try? String(contentsOf: conflictDst, encoding: .utf8)) == "host=prod.server\nport=8080\n",
+            "Conflict 'Replace' replaces destination file with incoming version"
+        )
+
+        ws.undo()
+        check(
+            (try? String(contentsOf: conflictDst, encoding: .utf8)) == "host=dev.local\nport=8080\n",
+            "⌘Z Undo after 'Replace' restores the previously overwritten destination file from Trash!"
+        )
+
+        // 4) UI Smoke Test for FloatingTransferQueueView, ThroughputSparklineView & OperationJournalSheet
+        ws.transferManager.showQueuePanel = true
+        let queueHost = NSHostingView(rootView: FloatingTransferQueueView(manager: ws.transferManager))
+        queueHost.frame = NSRect(x: 0, y: 0, width: 400, height: 340)
+        queueHost.layoutSubtreeIfNeeded()
+        check(queueHost.bounds.width == 400, "FloatingTransferQueueView + MB/s ThroughputSparklineView renders cleanly")
+
+        let journalHost = NSHostingView(rootView: OperationJournalSheet(journal: ws.undoJournal))
+        journalHost.frame = NSRect(x: 0, y: 0, width: 480, height: 380)
+        journalHost.layoutSubtreeIfNeeded()
+        check(journalHost.bounds.width == 480, "OperationJournalSheet renders recorded history cleanly")
     }
 }
 

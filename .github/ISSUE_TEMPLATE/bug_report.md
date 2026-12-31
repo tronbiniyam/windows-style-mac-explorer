@@ -17,3 +17,4 @@ What happened, and what did you expect to happen?
 - macOS Version (e.g., macOS 13.6, 14.5, 15.2):
 - Architecture (Apple Silicon M1/M2/M3/M4 or Intel):
 - App Version / Commit:
+

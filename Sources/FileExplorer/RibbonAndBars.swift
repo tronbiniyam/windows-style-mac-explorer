@@ -278,6 +278,24 @@ struct RibbonView: View {
                 }
             }
 
+            RibbonGroup(title: "History") {
+                VStack(alignment: .leading, spacing: 3) {
+                    RibbonButton(title: "Undo (⌘Z)", icon: "arrow.uturn.backward") {
+                        workspace.undo()
+                    }
+                    .disabled(!workspace.undoJournal.canUndo)
+
+                    RibbonButton(title: "Redo (⇧⌘Z)", icon: "arrow.uturn.forward") {
+                        workspace.redo()
+                    }
+                    .disabled(!workspace.undoJournal.canRedo)
+
+                    RibbonButton(title: "Journal (\(workspace.undoJournal.undoStack.count))", icon: "clock.arrow.circlepath") {
+                        workspace.showOperationJournal = true
+                    }
+                }
+            }
+
             RibbonGroup(title: "Select") {
                 VStack(alignment: .leading, spacing: 3) {
                     RibbonButton(title: "Select all", icon: "checkmark.square") {
@@ -488,6 +506,37 @@ struct RibbonView: View {
                     workspace.transferToOtherPane(selection, move: true)
                 }
                 .disabled(!workspace.showDualPane || !hasSelection)
+            }
+
+            RibbonGroup(title: "Transfers & Integrity") {
+                RibbonButton(
+                    title: "Transfer\nQueue",
+                    icon: "arrow.left.arrow.right.square.fill",
+                    color: windowsBlue,
+                    large: true,
+                    isActive: workspace.transferManager.showQueuePanel
+                ) {
+                    workspace.transferManager.showQueuePanel.toggle()
+                }
+
+                RibbonButton(
+                    title: "Verified\nCopy",
+                    icon: "checkmark.shield.fill",
+                    color: .green,
+                    large: true,
+                    isActive: workspace.transferManager.verifiedCopyEnabled
+                ) {
+                    workspace.transferManager.verifiedCopyEnabled.toggle()
+                }
+
+                RibbonButton(
+                    title: "Undo\nJournal",
+                    icon: "clock.arrow.circlepath",
+                    color: .orange,
+                    large: true
+                ) {
+                    workspace.showOperationJournal = true
+                }
             }
 
             RibbonGroup(title: "Batch & Security") {
@@ -1062,13 +1111,43 @@ struct ExplorerStatusBar: View {
             }
 
             if let op = workspace.operationStatus {
-                HStack(spacing: 6) {
-                    ProgressView().controlSize(.small).scaleEffect(0.6)
-                    Text(op).foregroundStyle(windowsBlue)
+                Button {
+                    workspace.transferManager.showQueuePanel = true
+                    workspace.transferManager.isPanelMinimized = false
+                } label: {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.small).scaleEffect(0.6)
+                        Text(op).foregroundStyle(windowsBlue)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 1.5)
+                    .background(Capsule().fill(windowsBlue.opacity(0.10)))
                 }
-                .padding(.horizontal, 8)
+                .buttonStyle(.plain)
+                .help("Click to open Floating Transfer Queue")
+            } else if !workspace.transferManager.jobs.isEmpty {
+                Button {
+                    workspace.transferManager.showQueuePanel.toggle()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.left.arrow.right.square")
+                        Text("Transfers (\(workspace.transferManager.jobs.count))")
+                    }
+                    .foregroundStyle(workspace.transferManager.showQueuePanel ? windowsBlue : .secondary)
+                }
+                .buttonStyle(.plain)
+            }
+
+            if workspace.transferManager.verifiedCopyEnabled {
+                HStack(spacing: 3) {
+                    Image(systemName: "checkmark.shield.fill")
+                    Text("SHA-256 Verify ON")
+                }
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(.green)
+                .padding(.horizontal, 7)
                 .padding(.vertical, 1.5)
-                .background(Capsule().fill(windowsBlue.opacity(0.10)))
+                .background(Capsule().fill(Color.green.opacity(0.12)))
             }
 
             Spacer()

@@ -13,3 +13,4 @@ Does this match a specific behavior from Windows 10/11 Explorer, macOS Finder, T
 
 ## Proposed UI / Shortcut Behavior
 How should users trigger or interact with it (Ribbon tab, right-click menu, keyboard shortcut, sidebar, etc.)?
+

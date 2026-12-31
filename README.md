@@ -1,4 +1,4 @@
-# Windows Style Mac Explorer (v2.0)
+# Windows Style Mac Explorer (v2.1)
 
 <p align="center">
   <img src="packaging/icon_master.png" width="136" alt="Windows Style Mac Explorer App Icon" />
@@ -46,7 +46,11 @@
 - **Native Full-Color "Open With" & Finder Color Tags:** Auto-discovers installed macOS apps with their real `16×16` icons, plus all 7 **macOS Finder Color Tags** (`Red`, `Orange`, `Yellow`, `Green`, `Blue`, `Purple`, `Gray`) persisted directly to filesystem `xattr`s.
 - **Quick Look (`Space`) & `.app` Package Support:** Press `Space` for macOS's floating Quick Look preview (or dock the **Preview** / **Details** pane), double-click `.app` bundles to launch, or right-click → **Show Package Contents**.
 
-### Live Watcher & Built-In Power Tools
+### Live Watcher, Undo/Redo Journal, Transfer Queue & Power Tools
+- **Multi-Step Undo & Redo Journal (`⌘Z` / `⇧⌘Z` / `⌘Y`):** Full reversible operation history across Move, Copy, Duplicate, Rename, Batch Rename, New Folder/File, Symlinks, Finder Color Tags, `chmod` Permissions/Lock, **restoring deleted items from Trash**, and even **restoring Replaced files**!
+- **Floating Transfer Queue & `MB/s` Throughput Graph:** 1 MB chunked streaming copy/move engine with real-time **`MB/s` area sparkline graph**, peak speed, ETA, mid-file **Pause / Resume**, and multi-job queue management.
+- **Smart Conflict Dialog (`Replace` / `Skip` / `Keep Both` / `Compare`):** Side-by-side *Newer* / *Larger* badges plus one-click **`SHA-256` & inline `+/-` text diff comparison** before overwriting, with *"Apply to remaining conflicts"* support.
+- **Verified Checksum Copies (`SHA-256`):** Toggle **Verified Copy** in the Ribbon or Transfer Queue to verify every copied file bit-for-bit on disk via `SHA-256` readback.
 - **Real-Time Filesystem Watcher (`kqueue` + `FSEvents`):** External downloads, Terminal/Git edits, file size updates, and new folders appear automatically in ~0.1s without manual refresh.
 - **Archive Create & Extract:** Compress to `.zip`, `.tar.gz`, or `.tar`, and **Extract Here** or **Extract to Subfolder** safely without shell string interpolation.
 - **4-Mode Batch Rename (`F2`):** Find & Replace, Prefix/Suffix, Numbered Sequence (`001, 002...`), and Case Conversion with live preview.
@@ -89,6 +93,7 @@ Run the 82-assertion automated test suite:
 | `Return` | Open Selected Folder or File |
 | `Space` | Native macOS Quick Look Preview |
 | `F2` | Rename (or Batch Rename when multiple items selected) |
+| `⌘Z` / `⇧⌘Z` / `⌘Y` | Multi-Step Undo / Redo / Open Operation Journal |
 | `⌘X`, `⌘C`, `⌘V` | Cut, Copy, and Paste |
 | `⌥⌘V` | Move Copied Items Here (Finder Move-Paste) |
 | `⇧⌘D` | Duplicate Selected Items |
@@ -108,7 +113,6 @@ We welcome developers worldwide to contribute new features and advanced modules!
 
 | Area | Planned Features & Advanced Contributor Projects |
 | --- | --- |
-| **Undo & Transfer Queue** | Multi-step Undo/Redo (`⌘Z`), queued copy/move manager with pause/resume, `MB/s` speed graph & conflict comparison dialog |
 | **Virtual Archive Folders** | Browse inside `.zip`, `.7z`, `.tar.gz`, `.dmg`, and `.iso` like normal folders without full extraction; drag single files out |
 | **Cloud & Network VFS** | Pluggable `FileSystemProvider` for built-in **SFTP / SSH**, **FTP**, **SMB / NAS discovery**, WebDAV, S3/R2 buckets & iCloud sync controls |
 | **Git & Developer Tools** | TortoiseGit-style status icon badges (`Modified`, `Staged`, `Untracked`), branch indicator pill, inline Git diff & right-click Git menu |

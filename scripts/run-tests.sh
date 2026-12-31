@@ -10,18 +10,17 @@ trap 'rm -f "$TMP_BIN" "$TMP_MAIN"' EXIT
 
 grep -v "@main" "$ROOT/Sources/FileExplorer/FileExplorer.swift" > "$TMP_MAIN"
 
+OTHER_SOURCES=()
+for f in "$ROOT"/Sources/FileExplorer/*.swift; do
+    if [[ "$(basename "$f")" != "FileExplorer.swift" ]]; then
+        OTHER_SOURCES+=("$f")
+    fi
+done
+
 swiftc -parse-as-library -target "${ARCH}-apple-macosx13.0" -sdk "$SDK_PATH" \
-    "$ROOT/Sources/FileExplorer/Models.swift" \
-    "$ROOT/Sources/FileExplorer/DirectoryWatcher.swift" \
-    "$ROOT/Sources/FileExplorer/ExplorerState.swift" \
-    "$ROOT/Sources/FileExplorer/FolderTree.swift" \
-    "$ROOT/Sources/FileExplorer/NativeMenus.swift" \
-    "$ROOT/Sources/FileExplorer/RibbonAndBars.swift" \
-    "$ROOT/Sources/FileExplorer/ContentViews.swift" \
-    "$ROOT/Sources/FileExplorer/Dialogs.swift" \
+    "${OTHER_SOURCES[@]}" \
     "$TMP_MAIN" \
     "$ROOT/Tests/run_feature_tests.swift" \
     -o "$TMP_BIN"
 
 "$TMP_BIN"
-

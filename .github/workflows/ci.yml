@@ -20,3 +20,4 @@ jobs:
 
       - name: Build release .app bundle
         run: ./scripts/build-app.sh
+

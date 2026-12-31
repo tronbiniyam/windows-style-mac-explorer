@@ -30,6 +30,8 @@ Check out **[ROADMAP.md](ROADMAP.md)** for dozens of ready-to-build feature and 
 | `RibbonAndBars.swift` | 5-tab Windows Fluent Ribbon (`File`, `Home`, `Share & Zip`, `View`, `Power Tools`), rounded browser tab bar, breadcrumb/direct-input address bar, search filter bar, and frosted status bar |
 | `ContentViews.swift` | *This PC* storage dashboard, *Details* sortable table, *Large/Medium Icons* thumbnail grids, *Windows Tiles* view, and *macOS Finder Miller Columns* view |
 | `Dialogs.swift` | *Properties / Permissions / Checksums* inspector sheet, 4-mode *Batch Rename* modal with live preview, docked *Preview Pane*, and *Details Inspector Pane* |
+| `TransferAndUndoEngine.swift` | Multi-step `UndoRedoJournal` (`⌘Z` / `⇧⌘Z`), chunked 1 MB streaming `TransferQueueManager` with `TransferControlGate` pause/resume, post-write `SHA-256` Verified Copy, and `FileConflictPrompt` SHA-256/text-diff comparator |
+| `TransferAndConflictViews.swift` | Floating Windows 10/11 *Transfer Queue* card with live `MB/s` `ThroughputSparklineView`, *Smart Conflict Resolution* dialog (*Replace / Skip / Keep Both / Compare*), and *Operation Journal* history viewer |
 
 ---
 

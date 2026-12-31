@@ -18,12 +18,12 @@ Below is a curated catalog of **features and advanced engineering projects** you
 
 ---
 
-## 2. Undo / Redo Stack & Advanced Transfer Queue Manager
+## 2. Undo / Redo Stack & Advanced Transfer Queue Manager (Shipped in v2.1!)
 
-- [ ] **Multi-Step Undo & Redo (`⌘Z` / `⇧⌘Z`):** Record reversible file operations (Move, Copy, Rename, Batch Rename, New Folder/File, Finder Tag changes, Move to Trash) in an operation journal so users can undo mistakes cleanly.
-- [ ] **Visual Transfer Queue Window (Pause / Resume / Throughput Graph):** Replace simple status text with an expandable Windows 10/11-style *File Operations* floating progress window featuring live `MB/s` transfer speed sparklines, ETA, pause/resume, and queued multi-job scheduling.
-- [ ] **Smart Conflict Resolution Dialog:** When pasting or moving files into a folder with matching names, offer an interactive *Replace*, *Skip*, *Keep Both*, or *Compare Side-by-Side* dialog (with *"Apply to all remaining items"* checkbox) alongside auto-numbering.
-- [ ] **Verified Copy Mode (Checksum Integrity):** Optional post-copy `SHA-256` / `XXH3` verification for critical backups to external drives.
+- [x] **Multi-Step Undo & Redo (`⌘Z` / `⇧⌘Z`):** Reversible operation journal (`UndoRedoJournal`) covering Move, Copy, Duplicate, Rename, Batch Rename, New Folder/File, Shortcuts, Finder Color Tags, POSIX Permissions/Lock, Move to Trash, and even restoring overwritten *Replaced* files from Trash!
+- [x] **Visual Transfer Queue Window (Pause / Resume / Throughput Graph):** Floating Windows 10/11-style *Transfer Queue* overlay with live `MB/s` throughput area graph, peak speed, ETA, mid-file chunked pause/resume, and multi-job queue management.
+- [x] **Smart Conflict Resolution Dialog:** Interactive *Replace*, *Skip*, *Keep Both*, and inline *Compare (`SHA-256` Hash & `+/-` Text Diff)* dialog with *"Apply to remaining conflicts"* batch toggle.
+- [x] **Verified Copy Mode (Checksum Integrity):** Post-copy `SHA-256` disk readback verification (`Verify SHA-256` toggle in Ribbon, Menu Bar & Transfer Queue).
 
 ---
 
@@ -111,3 +111,4 @@ Below is a curated catalog of **features and advanced engineering projects** you
 - [ ] **Automated Release DMG Builder:** GitHub Actions workflow packaging Universal `.dmg` installers with drag-to-`/Applications` backdrop on every tagged release.
 - [ ] **Multi-Language Localization (`String Catalogs`):** Translate UI strings into Spanish, French, German, Japanese, Korean, Chinese, Arabic, Portuguese, Hindi, and Amharic.
 - [ ] **Full VoiceOver & Keyboard-Only Accessibility Pass:** Ensure every Ribbon control, tree disclosure button, and split pane divider has complete Accessibility labels and focus rings.
+
