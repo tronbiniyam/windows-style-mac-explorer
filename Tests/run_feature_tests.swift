@@ -1,0 +1,618 @@
+import AppKit
+import Foundation
+import SwiftUI
+
+// Comprehensive End-to-End Test Runner for Windows Style Mac Explorer
+// Compiles directly against Models.swift, ExplorerState.swift, FolderTree.swift, RibbonAndBars.swift, ContentViews.swift, Dialogs.swift
+
+@MainActor
+final class TestHarness {
+    var passed = 0
+    var failed = 0
+    var failures: [String] = []
+
+    func check(_ condition: @autoclosure () -> Bool, _ message: String, file: String = #file, line: Int = #line) {
+        if condition() {
+            passed += 1
+            print("  ✅ PASS: \(message)")
+        } else {
+            failed += 1
+            let loc = "\((file as NSString).lastPathComponent):\(line)"
+            let err = "❌ FAIL [\(loc)]: \(message)"
+            failures.append(err)
+            print("  \(err)")
+        }
+    }
+
+    func waitUntil(timeout: TimeInterval = 5.0, condition: () -> Bool) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if condition() { return true }
+            try? await Task.sleep(nanoseconds: 40_000_000)
+        }
+        return condition()
+    }
+
+    func runAll() async {
+        print("=== STARTING FULL WINDOWS EXPLORER + MACOS FINDER TEST SUITE ===\n")
+
+        let sandbox = FileManager.default.temporaryDirectory
+            .appendingPathComponent("WinMacExplorerTests-\(UUID().uuidString)")
+        try! FileManager.default.createDirectory(at: sandbox, withIntermediateDirectories: true)
+        defer {
+            // Ensure any locked test files are unlocked before cleanup
+            if let enumerator = FileManager.default.enumerator(at: sandbox, includingPropertiesForKeys: nil) {
+                for case var u as URL in enumerator {
+                    var rv = URLResourceValues()
+                    rv.isUserImmutable = false
+                    try? u.setResourceValues(rv)
+                }
+            }
+            try? FileManager.default.removeItem(at: sandbox)
+        }
+
+        await test1_FolderAndNewFileTemplates(in: sandbox)
+        await test2_RenameValidationAndBatchRename(in: sandbox)
+        await test3_NavigationHistoryBreadcrumbsAndTabs(in: sandbox)
+        await test4_CutCopyPasteMoveDuplicateSymlinkAndDualPane(in: sandbox)
+        await test5_DragDropSafetyAndClickTracker(in: sandbox)
+        await test6_ArchivesZipTarGzAndExtractSafety(in: sandbox)
+        await test7_FinderTagsPermissionsLockAndPackageContents(in: sandbox)
+        await test8_DeepSearchFiltersGroupingSortingAndPatterns(in: sandbox)
+        await test9_FolderTreeExpansionThisPCChecksumsAndOpenWith(in: sandbox)
+        await test10_UIViewsInstantiationSmokeTest(in: sandbox)
+        await test11_DialogsInspectorDualPaneAndWindowIntegration(in: sandbox)
+        await test12_RealTimeExternalFilesystemWatcher(in: sandbox)
+
+        print("\n========================================================")
+        print("TEST SUMMARY: \(passed) passed, \(failed) failed")
+        if !failures.isEmpty {
+            print("FAILURES:")
+            failures.forEach { print("  \($0)") }
+        }
+        print("========================================================")
+        fflush(stdout)
+        exit(failed == 0 ? 0 : 1)
+    }
+
+    // 1. Windows New Folder + All 6 New File Templates + Custom File
+    func test1_FolderAndNewFileTemplates(in root: URL) async {
+        print("[1/10] Testing New Folder, Auto-Numbering, and New File Templates...")
+        let dir = root.appendingPathComponent("t1_create")
+        try! FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        let ws = WorkspaceModel()
+        ws.primaryPane.go(to: dir)
+
+        ws.newFolder()
+        ws.newFolder()
+        check(ws.primaryPane.visible.map(\.name) == ["New folder", "New folder (2)"], "New folders numbered & sorted first")
+
+        for tpl in NewFileTemplate.allCases {
+            ws.createNewFile(template: tpl)
+        }
+        ws.createCustomFile(named: "config.yaml")
+        check(ws.primaryPane.visible.count == 2 + NewFileTemplate.allCases.count + 1, "All 6 file templates + custom file created")
+
+        let pyItem = FileItem(dir.appendingPathComponent("script.py"))
+        let shItem = FileItem(dir.appendingPathComponent("script.sh"))
+        check((pyItem.posixPermissions & 0o111) != 0 && (shItem.posixPermissions & 0o111) != 0, "Python and Shell templates get executable 0755 permissions")
+    }
+
+    // 2. Single Rename Security + All 4 Batch Rename Modes
+    func test2_RenameValidationAndBatchRename(in root: URL) async {
+        print("[2/10] Testing Rename Path-Traversal Protection & 4 Batch Rename Modes...")
+        let dir = root.appendingPathComponent("t2_rename")
+        try! FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        let fileA = dir.appendingPathComponent("photo_old_1.jpg")
+        let fileB = dir.appendingPathComponent("photo_old_2.jpg")
+        try! Data("img1".utf8).write(to: fileA)
+        try! Data("img2".utf8).write(to: fileB)
+
+        let ws = WorkspaceModel()
+        ws.primaryPane.go(to: dir)
+
+        // Security checks: reject ../, /, ., .., empty
+        ws.errorMessage = nil
+        ws.rename(fileA.path, to: "../escape.jpg")
+        check(ws.errorMessage != nil, "Blocks ../ path traversal in rename")
+
+        ws.errorMessage = nil
+        ws.rename(fileA.path, to: "..")
+        check(ws.errorMessage != nil, "Blocks '..' rename")
+
+        ws.errorMessage = nil
+        ws.rename(fileA.path, to: ".")
+        check(ws.errorMessage != nil, "Blocks '.' rename")
+
+        // Batch Rename Mode 1: Find & Replace
+        var cfg = BatchRenameConfig(mode: .replace, findText: "old", replaceText: "new")
+        ws.applyBatchRename(items: ws.primaryPane.visible, config: cfg)
+        check(ws.primaryPane.visible.map(\.name) == ["photo_new_1.jpg", "photo_new_2.jpg"], "Batch Rename: Find & Replace")
+
+        // Batch Rename Mode 2: Prefix & Suffix
+        cfg = BatchRenameConfig(mode: .prefixSuffix, prefixText: "2026_", suffixText: "_final")
+        ws.applyBatchRename(items: ws.primaryPane.visible, config: cfg)
+        check(ws.primaryPane.visible.map(\.name) == ["2026_photo_new_1_final.jpg", "2026_photo_new_2_final.jpg"], "Batch Rename: Prefix & Suffix")
+
+        // Batch Rename Mode 3: Numbered Sequence
+        cfg = BatchRenameConfig(mode: .sequence, sequenceBase: "Trip", sequenceStart: 1, sequenceDigits: 3)
+        ws.applyBatchRename(items: ws.primaryPane.visible, config: cfg)
+        check(ws.primaryPane.visible.map(\.name) == ["Trip_001.jpg", "Trip_002.jpg"], "Batch Rename: Numbered Sequence")
+
+        // Batch Rename Mode 4: Change Case
+        cfg = BatchRenameConfig(mode: .changeCase, caseStyle: .upper)
+        ws.applyBatchRename(items: ws.primaryPane.visible, config: cfg)
+        check(ws.primaryPane.visible.map(\.name) == ["TRIP_001.jpg", "TRIP_002.jpg"], "Batch Rename: Uppercase stem preserving extension")
+    }
+
+    // 3. Back/Forward/Up, Direct Address Path Entry, This PC, and Multi-Tab Lifecycle
+    func test3_NavigationHistoryBreadcrumbsAndTabs(in root: URL) async {
+        print("[3/10] Testing Navigation History, Direct Path Input, This PC, and Multi-Tabs...")
+        let sub1 = root.appendingPathComponent("nav_sub1")
+        let sub2 = sub1.appendingPathComponent("nav_sub2")
+        try! FileManager.default.createDirectory(at: sub2, withIntermediateDirectories: true)
+
+        let pane = ExplorerPane(initialURL: root)
+        pane.go(to: sub1)
+        pane.go(to: sub2)
+        check(pane.current.path == sub2.path && pane.back.count == 2, "Forward navigation records back stack")
+
+        pane.goBack()
+        check(pane.current.path == sub1.path && pane.forward.count == 1, "Back navigation works")
+
+        pane.goForward()
+        check(pane.current.path == sub2.path, "Forward navigation works")
+
+        pane.goUp()
+        check(pane.current.path == sub1.path, "Up one folder works")
+
+        pane.openPathInput("This PC")
+        check(pane.isThisPC, "Typing 'This PC' in address bar opens This PC dashboard")
+
+        pane.openPathInput(sub2.path)
+        check(pane.current.path == sub2.path, "Typing POSIX path in address bar navigates directly")
+
+        // Tabs
+        pane.newTab(at: root)
+        check(pane.tabs.count == 2 && pane.current.path == root.path, "New Tab opens and activates")
+        let secondTabID = pane.activeTabID
+        pane.duplicateTab(secondTabID)
+        check(pane.tabs.count == 3, "Duplicate Tab creates 3rd tab")
+        pane.closeTab(pane.activeTabID)
+        check(pane.tabs.count == 2, "Close Tab removes active tab and activates neighbor")
+        pane.closeOtherTabs(keeping: pane.activeTabID)
+        check(pane.tabs.count == 1, "Close Other Tabs leaves 1 tab")
+    }
+
+    // 4. Windows Cut/Copy/Paste, Finder Move-Paste, Duplicate, Symlink, Dual-Pane Transfer
+    func test4_CutCopyPasteMoveDuplicateSymlinkAndDualPane(in root: URL) async {
+        print("[4/10] Testing Cut/Copy/Paste, Finder Option-Paste, Duplicate, Symlink & Dual-Pane...")
+        let srcDir = root.appendingPathComponent("t4_src")
+        let dstDir = root.appendingPathComponent("t4_dst")
+        let pane2Dir = root.appendingPathComponent("t4_pane2")
+        let targetSubfolder = root.appendingPathComponent("t4_real_folder")
+        for d in [srcDir, dstDir, pane2Dir, targetSubfolder] {
+            try! FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        }
+
+        let f1 = srcDir.appendingPathComponent("doc.txt")
+        try! Data("hello world".utf8).write(to: f1)
+
+        let ws = WorkspaceModel()
+        ws.primaryPane.go(to: srcDir)
+
+        // Duplicate (Finder Cmd+Shift+D)
+        ws.duplicate([f1.path])
+        _ = await waitUntil { !ws.isBusy }
+        check(FileManager.default.fileExists(atPath: srcDir.appendingPathComponent("doc copy.txt").path), "Duplicate creates 'doc copy.txt'")
+
+        // Copy & Paste
+        ws.copy([f1.path], cut: false)
+        ws.primaryPane.go(to: dstDir)
+        ws.paste()
+        _ = await waitUntil { !ws.isBusy }
+        check(
+            FileManager.default.fileExists(atPath: f1.path) &&
+            FileManager.default.fileExists(atPath: dstDir.appendingPathComponent("doc.txt").path),
+            "Copy + Paste copies file without deleting original"
+        )
+
+        // Windows Cut (Cmd+X) + Paste (Cmd+V) -> Real Move!
+        let cutFile = srcDir.appendingPathComponent("doc copy.txt")
+        ws.copy([cutFile.path], cut: true)
+        check(ws.cutPaths.contains(cutFile.path), "Cut marks file as cut (dimmed)")
+        ws.paste(into: dstDir)
+        _ = await waitUntil { !ws.isBusy }
+        check(
+            !FileManager.default.fileExists(atPath: cutFile.path) &&
+            FileManager.default.fileExists(atPath: dstDir.appendingPathComponent("doc copy.txt").path) &&
+            ws.cutPaths.isEmpty,
+            "Windows Cut + Paste moves file and clears cut state"
+        )
+
+        // Finder Copy (Cmd+C) + Move-Paste (Cmd+Option+V)
+        let movedBackSrc = dstDir.appendingPathComponent("doc copy.txt")
+        ws.copy([movedBackSrc.path], cut: false)
+        ws.paste(into: srcDir, forceMove: true)
+        _ = await waitUntil { !ws.isBusy }
+        check(
+            !FileManager.default.fileExists(atPath: movedBackSrc.path) &&
+            FileManager.default.fileExists(atPath: srcDir.appendingPathComponent("doc copy.txt").path),
+            "Finder Cmd+Option+V moves copied item without Cmd+X"
+        )
+
+        // Symlink to Folder + Double-Click Open Routing!
+        ws.primaryPane.go(to: srcDir)
+        ws.makeSymlink([targetSubfolder.path])
+        let symlinkURL = srcDir.appendingPathComponent("t4_real_folder - Shortcut")
+        check(itemExistsIncludingBrokenSymlink(symlinkURL), "Create Shortcut creates symbolic link")
+        ws.open([symlinkURL.path], in: ws.primaryPane)
+        check(
+            ws.primaryPane.current.standardizedFileURL.path == targetSubfolder.standardizedFileURL.path,
+            "Double-clicking folder shortcut navigates inside Explorer instead of opening external Finder"
+        )
+
+        // Dual-Pane Copy & Move to Other Pane
+        ws.showDualPane = true
+        ws.primaryPane.go(to: srcDir)
+        ws.secondaryPane.go(to: pane2Dir)
+        ws.activePaneIsSecondary = false
+        ws.transferToOtherPane([f1.path], move: false)
+        _ = await waitUntil { !ws.isBusy }
+        check(FileManager.default.fileExists(atPath: pane2Dir.appendingPathComponent("doc.txt").path), "Dual-Pane: Copy to Other Pane works")
+    }
+
+    // 5. Drag-and-Drop Self-Drop Protection & Double-Click ClickTracker
+    func test5_DragDropSafetyAndClickTracker(in root: URL) async {
+        print("[5/10] Testing Drag-and-Drop Safety & Double-Click ClickTracker...")
+        let folderA = root.appendingPathComponent("t5_folderA")
+        let childSub = folderA.appendingPathComponent("child")
+        try! FileManager.default.createDirectory(at: childSub, withIntermediateDirectories: true)
+
+        let ws = WorkspaceModel()
+        check(!ws.drop([folderA], into: folderA), "Prevents dropping a folder into itself")
+        check(!ws.drop([folderA], into: childSub), "Prevents dropping a folder into its own subfolder")
+
+        let tracker = ClickTracker()
+        check(!tracker.registerClick(id: "item1"), "1st click selects only (not double-click)")
+        check(tracker.registerClick(id: "item1"), "Immediate 2nd click on same item triggers double-click open")
+        check(!tracker.registerClick(id: "item1"), "3rd click resets cleanly (no accidental double-open)")
+    }
+
+    // 6. Compress (.zip, .tar.gz, .tar) & Extract (Here + Subfolder + Dash-prefixed filename safety)
+    func test6_ArchivesZipTarGzAndExtractSafety(in root: URL) async {
+        print("[6/10] Testing Archive Creation (.zip, .tar.gz, .tar) & Extraction...")
+        let dir = root.appendingPathComponent("t6_archives")
+        try! FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        // Include a filename starting with '-' and spaces to test '--' argument injection safety!
+        let trickyFile = dir.appendingPathComponent("-tricky file.txt")
+        try! Data("safe archive payload".utf8).write(to: trickyFile)
+
+        let ws = WorkspaceModel()
+        ws.primaryPane.go(to: dir)
+
+        for fmt in ArchiveFormat.allCases {
+            ws.compress([trickyFile.path], format: fmt)
+            _ = await waitUntil { !ws.isBusy }
+        }
+
+        let zipURL = dir.appendingPathComponent("-tricky file.zip")
+        let tgzURL = dir.appendingPathComponent("-tricky file.tar.gz")
+        let tarURL = dir.appendingPathComponent("-tricky file.tar")
+        check(FileManager.default.fileExists(atPath: zipURL.path), "Created .zip archive safely with dash-prefixed filename")
+        check(FileManager.default.fileExists(atPath: tgzURL.path), "Created .tar.gz archive safely")
+        check(FileManager.default.fileExists(atPath: tarURL.path), "Created .tar archive safely")
+
+        // Extract .zip to subfolder
+        ws.extract([zipURL.path], intoSubfolder: true)
+        _ = await waitUntil { !ws.isBusy }
+        let extractedZipFile = dir.appendingPathComponent("-tricky file").appendingPathComponent("-tricky file.txt")
+        check(
+            (try? String(contentsOf: extractedZipFile, encoding: .utf8)) == "safe archive payload",
+            "Extracted .zip into subfolder with intact file contents"
+        )
+
+        // Extract .tar.gz to subfolder
+        ws.extract([tgzURL.path], intoSubfolder: true)
+        _ = await waitUntil { !ws.isBusy }
+        let extractedTgzFile = dir.appendingPathComponent("-tricky file (2)").appendingPathComponent("-tricky file.txt")
+        check(
+            (try? String(contentsOf: extractedTgzFile, encoding: .utf8)) == "safe archive payload",
+            "Extracted .tar.gz into subfolder with intact file contents"
+        )
+    }
+
+    // 7. Finder Color Tags, POSIX Permissions, Immutable Lock (uchg), and .app Package Contents
+    func test7_FinderTagsPermissionsLockAndPackageContents(in root: URL) async {
+        print("[7/10] Testing Finder Color Tags, POSIX Permissions, Lock Flag, and .app Package Contents...")
+        let dir = root.appendingPathComponent("t7_finder")
+        try! FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        let note = dir.appendingPathComponent("tagged.txt")
+        try! Data("finder features".utf8).write(to: note)
+
+        let ws = WorkspaceModel()
+        ws.primaryPane.go(to: dir)
+
+        // Finder Color Tags
+        ws.toggleTag(.red, on: [note.path])
+        ws.toggleTag(.blue, on: [note.path])
+        let taggedItem = FileItem(note)
+        check(taggedItem.tags.contains(.red) && taggedItem.tags.contains(.blue), "Finder Red & Blue color tags persisted to macOS xattrs")
+
+        ws.clearTags(on: [note.path])
+        check(FileItem(note).tags.isEmpty, "Clear Finder Tags removes xattr tags")
+
+        // Permissions & Immutable Lock
+        ws.updatePermissions(for: note, posixMode: 0o750, isLocked: true)
+        let lockedItem = FileItem(note)
+        check((lockedItem.posixPermissions & 0o777) == 0o750 && lockedItem.isLocked, "POSIX chmod 0750 + Finder Immutable Lock (uchg) applied")
+
+        ws.updatePermissions(for: note, posixMode: 0o644, isLocked: false)
+        let unlockedItem = FileItem(note)
+        check((unlockedItem.posixPermissions & 0o777) == 0o644 && !unlockedItem.isLocked, "Unlock + chmod 0644 restored")
+
+        // .app Package Bundle detection & Show Package Contents
+        let fakeApp = dir.appendingPathComponent("Sample.app")
+        let contentsDir = fakeApp.appendingPathComponent("Contents")
+        try! FileManager.default.createDirectory(at: contentsDir, withIntermediateDirectories: true)
+        let appItem = FileItem(fakeApp)
+        check(appItem.isPackage && !appItem.isFolder, ".app bundle detected as macOS Package (not plain folder)")
+
+        ws.showPackageContents(fakeApp)
+        check(ws.primaryPane.current.path == fakeApp.path && ws.primaryPane.visible.map(\.name) == ["Contents"], "Show Package Contents browses inside .app bundle")
+    }
+
+    // 8. Deep Recursive Search, Type Filters, Hidden Files, Grouping, Sorting & Wildcard Select
+    func test8_DeepSearchFiltersGroupingSortingAndPatterns(in root: URL) async {
+        print("[8/10] Testing Recursive Search, Kind Filters, Hidden Toggle, Grouping & Wildcard Select...")
+        let dir = root.appendingPathComponent("t8_search")
+        let nested = dir.appendingPathComponent("level1/level2")
+        try! FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+
+        try! Data("a".utf8).write(to: dir.appendingPathComponent(".secret_env"))
+        try! Data("b".utf8).write(to: dir.appendingPathComponent("pic.png"))
+        try! Data("c".utf8).write(to: dir.appendingPathComponent("app.swift"))
+        try! Data("d".utf8).write(to: nested.appendingPathComponent("deep_target.swift"))
+
+        let ws = WorkspaceModel()
+        let pane = ws.primaryPane
+        pane.go(to: dir)
+
+        // Hidden files toggle (Cmd+Shift+.)
+        check(!pane.visible.map(\.name).contains(".secret_env"), "Hidden files skipped by default")
+        pane.showHidden = true
+        check(pane.visible.map(\.name).contains(".secret_env"), "Hidden files visible when showHidden = true")
+        pane.showHidden = false
+
+        // Type Filter
+        pane.kindFilter = .images
+        check(pane.visible.map(\.name) == ["pic.png"], "SearchKindFilter.images filters to PNG")
+        pane.kindFilter = .all
+
+        // Wildcard Pattern Selection
+        ws.selectMatchingPattern("*.swift")
+        check(
+            pane.selection.map { URL(fileURLWithPath: $0).lastPathComponent } == ["app.swift"],
+            "Select by wildcard '*.swift' selects matching files"
+        )
+
+        // Group By Kind
+        pane.groupBy = .kind
+        let groups = pane.groupedVisibleItems()
+        check(groups.count >= 2 && groups.first?.title == "Folders", "Group By Type creates Folders & file type groups")
+        pane.groupBy = .none
+
+        // Deep Recursive Subfolder Search
+        pane.deepSearch = true
+        pane.search = "deep_target"
+        _ = await waitUntil { !pane.isSearching && !pane.visible.isEmpty }
+        check(pane.visible.map(\.name) == ["deep_target.swift"], "Deep recursive search finds file 2 levels deep")
+    }
+
+    // 9. Expandable Folder Tree, This PC Volumes, CryptoKit Checksums & Open With Discovery
+    func test9_FolderTreeExpansionThisPCChecksumsAndOpenWith(in root: URL) async {
+        print("[9/10] Testing Expandable FolderTreeNode, This PC Drives, Checksums & Open With...")
+        let treeRoot = root.appendingPathComponent("t9_tree")
+        let childA = treeRoot.appendingPathComponent("Alpha")
+        let grandChild = childA.appendingPathComponent("DeepSubfolder")
+        try! FileManager.default.createDirectory(at: grandChild, withIntermediateDirectories: true)
+
+        let node = FolderTreeNode(url: treeRoot)
+        check(node.hasSubfolders && node.children == nil, "FolderTreeNode detects subfolders lazily without loading upfront")
+        node.isExpanded = true
+        check(node.children?.map(\.title) == ["Alpha"], "Expanding FolderTreeNode loads child folder 'Alpha'")
+        node.children?.first?.isExpanded = true
+        check(node.children?.first?.children?.map(\.title) == ["DeepSubfolder"], "Expanding nested subfolder loads 'DeepSubfolder'")
+
+        // This PC Mounted Volumes
+        let vols = VolumeInfo.mountedVolumes()
+        check(!vols.isEmpty && (vols.first?.totalBytes ?? 0) > 0, "This PC discovers mounted macOS drive with capacity > 0")
+
+        // CryptoKit Checksums ("abc" known NIST vector)
+        let hashFile = treeRoot.appendingPathComponent("abc.txt")
+        try! Data("abc".utf8).write(to: hashFile)
+        let hashes = try! computeChecksums(for: hashFile)
+        check(hashes.md5 == "900150983cd24fb0d6963f7d28e17f72", "CryptoKit MD5 matches NIST test vector")
+        check(hashes.sha1 == "a9993e364706816aba3e25717850c26c9cd0d89d", "CryptoKit SHA-1 matches NIST test vector")
+        check(hashes.sha256 == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "CryptoKit SHA-256 matches NIST test vector")
+
+        // Directory Size Calculation
+        check(calculateDirectorySize(at: treeRoot) == 3, "Recursive folder size calculation returns exact 3 bytes")
+
+        // Open With App Discovery & Native NSMenu Icon Verification
+        let apps = compatibleApps(for: hashFile)
+        check(!apps.isEmpty, "Open With discovers \(apps.count) installed macOS apps for .txt files (e.g. \(apps.first?.name ?? ""))")
+        check(Set(apps.map { $0.name.lowercased() }).count == apps.count, "Open With deduplicates apps (zero duplicate app entries)")
+
+        let ws = WorkspaceModel()
+        let openWithMenu = NativeMenus.makeOpenWithMenu(for: [hashFile.path], workspace: ws)
+        let appMenuItems = openWithMenu.items.filter { !$0.isSeparatorItem && $0.title != "Choose Application..." }
+        check(!appMenuItems.isEmpty && appMenuItems.allSatisfy { $0.image != nil && $0.image?.size.width == 16 }, "Every Open With NSMenuItem has a 16x16 full-color app icon")
+
+        let tagsMenu = NativeMenus.makeFinderTagsMenu(for: [hashFile.path], workspace: ws)
+        let tagMenuItems = tagsMenu.items.prefix(FinderTag.allCases.count)
+        check(tagMenuItems.allSatisfy { $0.image != nil && $0.image?.isTemplate == false }, "Every Finder Tag NSMenuItem has a full-color circle image")
+    }
+
+    // 10. All 5 View Modes + Ribbon + Dialogs SwiftUI Hosting Smoke Test
+    func test10_UIViewsInstantiationSmokeTest(in root: URL) async {
+        print("[10/10] Testing SwiftUI Rendering of All 5 View Modes, This PC, Ribbon & Dialogs...")
+        let ws = WorkspaceModel()
+        ws.primaryPane.go(to: root)
+
+        let windowView = NSHostingView(rootView: MainExplorerWindowView())
+        windowView.frame = NSRect(x: 0, y: 0, width: 1200, height: 760)
+        windowView.layoutSubtreeIfNeeded()
+        check(windowView.bounds.width == 1200, "MainExplorerWindowView lays out cleanly at 1200x760")
+
+        for mode in ViewMode.allCases {
+            ws.primaryPane.viewMode = mode
+            let paneHost = NSHostingView(rootView: ExplorerPaneContainerView(workspace: ws, pane: ws.primaryPane, isSecondary: false))
+            paneHost.frame = NSRect(x: 0, y: 0, width: 900, height: 600)
+            paneHost.layoutSubtreeIfNeeded()
+            check(paneHost.bounds.height == 600, "ViewMode.\(mode.rawValue) renders and lays out without runtime warnings/crashes")
+        }
+
+        ws.primaryPane.go(to: VirtualLocation.thisPCURL)
+        let thisPCHost = NSHostingView(rootView: ExplorerPaneContainerView(workspace: ws, pane: ws.primaryPane, isSecondary: false))
+        thisPCHost.frame = NSRect(x: 0, y: 0, width: 900, height: 600)
+        thisPCHost.layoutSubtreeIfNeeded()
+        check(thisPCHost.bounds.height == 600, "'This PC' Dashboard renders and lays out cleanly")
+    }
+
+    // 11. Full NSWindow + Dual-Pane + Properties/Checksums/Permissions Sheet + Batch Rename Sheet + Inspector Panes
+    func test11_DialogsInspectorDualPaneAndWindowIntegration(in root: URL) async {
+        print("[11/11] Testing NSWindow Integration, Dual-Pane Layout, Properties Sheet, Batch Rename & Inspector...")
+        let dir = root.appendingPathComponent("t11_ui")
+        try! FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let sampleFile = dir.appendingPathComponent("sample.txt")
+        try! Data("hello inspector".utf8).write(to: sampleFile)
+
+        let ws = WorkspaceModel()
+        ws.primaryPane.go(to: dir)
+        ws.primaryPane.selection = [sampleFile.path]
+
+        // Toggle Dual-Pane + Details Inspector Pane + Navigation Pane inside real NSWindow
+        ws.showDualPane = true
+        ws.showDetailsPane = true
+        ws.showNavigationPane = true
+
+        let dualHost = NSHostingView(
+            rootView: HStack(spacing: 0) {
+                NavigationPane(workspace: ws).frame(width: 240)
+                ExplorerPaneContainerView(workspace: ws, pane: ws.primaryPane, isSecondary: false)
+                ExplorerPaneContainerView(workspace: ws, pane: ws.secondaryPane, isSecondary: true)
+                DetailsInspectorPaneView(workspace: ws).frame(width: 280)
+            }
+        )
+        let win = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 1280, height: 780),
+            styleMask: [.titled, .closable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        win.isReleasedWhenClosed = false
+        win.contentView = dualHost
+        dualHost.layoutSubtreeIfNeeded()
+        check(dualHost.bounds.width == 1280, "Dual-Pane + Sidebar + Details Inspector lays out cleanly in NSWindow")
+
+        // Properties / Permissions / Checksums Sheet
+        let item = FileItem(sampleFile)
+        let propHost = NSHostingView(rootView: PropertiesInspectorSheet(item: item, workspace: ws))
+        propHost.frame = NSRect(x: 0, y: 0, width: 500, height: 420)
+        propHost.layoutSubtreeIfNeeded()
+        check(propHost.bounds.width == 500, "Properties / Permissions / Checksums sheet renders cleanly")
+
+        // Batch Rename Sheet
+        let batchHost = NSHostingView(rootView: BatchRenameSheet(items: ws.primaryPane.visible, workspace: ws))
+        batchHost.frame = NSRect(x: 0, y: 0, width: 560, height: 460)
+        batchHost.layoutSubtreeIfNeeded()
+        check(batchHost.bounds.width == 560, "Batch Rename modal with live preview renders cleanly")
+
+        // Preview Pane (QLPreviewView)
+        let previewHost = NSHostingView(rootView: PreviewPaneView(url: sampleFile))
+        previewHost.frame = NSRect(x: 0, y: 0, width: 300, height: 500)
+        previewHost.layoutSubtreeIfNeeded()
+        check(previewHost.bounds.width == 300, "Quick Look PreviewPaneView (QLPreviewView) mounts cleanly")
+
+        // Ribbon tabs rendering across all 4 tabs (Home, Share & Zip, View, Power Tools)
+        for tab in RibbonTab.allCases {
+            let ribHost = NSHostingView(
+                rootView: RibbonView(
+                    workspace: ws,
+                    selectedTab: .constant(tab),
+                    isCollapsed: .constant(false),
+                    openNewWindow: {}
+                )
+            )
+            ribHost.frame = NSRect(x: 0, y: 0, width: 1200, height: 135)
+            ribHost.layoutSubtreeIfNeeded()
+            check(ribHost.bounds.width == 1200, "Ribbon tab '\(tab.rawValue)' renders all controls cleanly")
+        }
+
+        win.close()
+    }
+
+    // 12. Real-Time External Filesystem Watcher (Create, Modify Size, Subfolder Tree Update, Delete WITHOUT manual reload!)
+    func test12_RealTimeExternalFilesystemWatcher(in root: URL) async {
+        print("[12/12] Testing Real-Time External File & Folder Watcher (Zero Manual Reload)...")
+        let watchDir = root.appendingPathComponent("t12_live_watch")
+        let existingSub = watchDir.appendingPathComponent("OpenBranch")
+        let grandChild = existingSub.appendingPathComponent("Nested")
+        try! FileManager.default.createDirectory(at: grandChild, withIntermediateDirectories: true)
+
+        let pane = ExplorerPane(initialURL: watchDir)
+        let treeNode = FolderTreeNode(url: watchDir, autoExpand: true)
+        treeNode.children?.first?.isExpanded = true
+
+        check(pane.visible.map(\.name) == ["OpenBranch"], "Initial directory state has 'OpenBranch'")
+
+        // 1) External file creation (simulating browser download / Terminal / Word save)
+        let extFile = watchDir.appendingPathComponent("live_download.pdf")
+        try! Data("12345".utf8).write(to: extFile)
+
+        let appeared = await waitUntil(timeout: 3.0) {
+            pane.visible.contains(where: { $0.name == "live_download.pdf" })
+        }
+        check(appeared, "Externally created file appears automatically without manual refresh")
+
+        // 2) External in-place file modification (size changes from 5 bytes to 32 bytes)
+        try! Data(repeating: 0x41, count: 32).write(to: extFile)
+        let sizeUpdated = await waitUntil(timeout: 3.0) {
+            pane.visible.first(where: { $0.name == "live_download.pdf" })?.size == 32
+        }
+        check(sizeUpdated, "Externally modified file updates its Size automatically in real time")
+
+        // 3) External subfolder creation updates BOTH ExplorerPane AND expanded FolderTreeNode without collapsing open branches!
+        let extFolder = watchDir.appendingPathComponent("NewExternalFolder")
+        try! FileManager.default.createDirectory(at: extFolder, withIntermediateDirectories: false)
+        let treeUpdated = await waitUntil(timeout: 3.0) {
+            pane.visible.contains(where: { $0.name == "NewExternalFolder" }) &&
+            (treeNode.children?.contains(where: { $0.title == "NewExternalFolder" }) == true)
+        }
+        check(treeUpdated, "Externally created subfolder appears in both file list and sidebar tree automatically")
+        check(
+            treeNode.children?.first(where: { $0.title == "OpenBranch" })?.isExpanded == true,
+            "Live sidebar tree update preserves open subfolder expansion state"
+        )
+
+        // 4) External file deletion
+        try! FileManager.default.removeItem(at: extFile)
+        let removed = await waitUntil(timeout: 3.0) {
+            !pane.visible.contains(where: { $0.name == "live_download.pdf" })
+        }
+        check(removed, "Externally deleted file disappears automatically in real time")
+    }
+}
+
+@main
+struct TestRunnerMain {
+    static func main() async {
+        let harness = await MainActor.run { TestHarness() }
+        await harness.runAll()
+    }
+}

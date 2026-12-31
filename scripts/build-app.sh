@@ -15,12 +15,21 @@ if [[ -z "${CODE_SIGN_IDENTITY:-}" ]]; then
 fi
 CODE_SIGN_IDENTITY="${CODE_SIGN_IDENTITY:--}"
 
-swift build --configuration release --package-path "$ROOT"
-BIN_DIR="$(swift build --configuration release --show-bin-path --package-path "$ROOT")"
-
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-install -m 755 "$BIN_DIR/FileExplorer" "$APP/Contents/MacOS/FileExplorer"
+
+if swift build --configuration release --package-path "$ROOT" 2>/dev/null; then
+    BIN_DIR="$(swift build --configuration release --show-bin-path --package-path "$ROOT")"
+    install -m 755 "$BIN_DIR/FileExplorer" "$APP/Contents/MacOS/FileExplorer"
+else
+    SDK_PATH="$(xcrun --show-sdk-path)"
+    ARCH="$(uname -m)"
+    swiftc -parse-as-library -O -target "${ARCH}-apple-macosx13.0" -sdk "$SDK_PATH" \
+        "$ROOT"/Sources/FileExplorer/*.swift \
+        -o "$APP/Contents/MacOS/FileExplorer"
+    chmod 755 "$APP/Contents/MacOS/FileExplorer"
+fi
+
 install -m 644 "$ROOT/packaging/Info.plist" "$APP/Contents/Info.plist"
 install -m 644 "$ROOT/packaging/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 codesign --force --deep --sign "$CODE_SIGN_IDENTITY" "$APP"

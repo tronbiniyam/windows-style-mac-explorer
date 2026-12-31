@@ -1,4 +1,30 @@
+# Swift / Xcode build outputs
 .build/
 .swiftpm/
+DerivedData/
+build/
 dist/
+*.app
+*.dmg
+*.pkg
+
+# macOS & Editor local metadata
 .DS_Store
+.AppleDouble
+.LSOverride
+._*
+*.xcuserdata
+xcuserdata/
+.vscode/
+.idea/
+
+# Local signing certificates, keys & environment files (never commit secrets)
+*.p12
+*.pfx
+*.pem
+*.key
+*.cer
+*.crt
+*.mobileprovision
+.env
+.env.*
