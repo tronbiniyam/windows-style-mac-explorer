@@ -1,54 +1,68 @@
 # Windows Style Mac Explorer (v2.0)
 
 <p align="center">
-  <img src="packaging/icon_master.png" width="140" alt="Windows Style Mac Explorer Icon" />
+  <img src="packaging/icon_master.png" width="136" alt="Windows Style Mac Explorer App Icon" />
 </p>
 
-A fast, **100% native macOS File Explorer** (Swift, SwiftUI & AppKit — zero Electron, zero third-party dependencies, zero telemetry) that brings the **Windows 10/11 File Explorer** layout and workflow to Mac, combined with the best power features of **macOS Finder**.
-
-![Windows Style Mac Explorer walkthrough](assets/demo.gif)
+<p align="center">
+  <strong>A fast, 100% native Windows 10/11-style File Explorer for macOS — supercharged with macOS Finder power features.</strong><br/>
+  Built with pure Swift, SwiftUI &amp; AppKit • Universal Binary (Apple Silicon &amp; Intel) • Zero Electron • Zero Telemetry • MIT Open Source
+</p>
 
 ---
 
-## Highlights & Features
+## Current v2.0 Screenshots
+
+### 1. Fluent Ribbon, Expandable Folder Tree, Multi-Tabs & Details Inspector
+![Details View, Expandable Folder Tree, Fluent Ribbon, and Details Inspector](assets/screenshot-details-overview.png)
+
+### 2. "This PC" Overview & Drive Storage Capacity Meters
+![This PC Dashboard with System Folders and Drive Capacity Bars](assets/screenshot-this-pc.png)
+
+### 3. Dark Mode + Dual-Pane Commander (Windows Tiles + macOS Finder Miller Columns)
+![Dark Mode Dual-Pane Split with Windows Tiles and Finder Miller Columns](assets/screenshot-dual-pane-views.png)
+
+### 4. Built-In Power Tools: Batch Rename, POSIX Permissions & Checksums
+![Batch Rename Live Preview and Properties Permissions Checksums Inspector](assets/screenshot-power-tools.png)
+
+---
+
+## What the Current Version (v2.0) Includes
 
 ### Windows Explorer Experience
-- **Full Expandable Folder Tree Sidebar:** Lazy-loaded hierarchical tree lets you expand any nested subfolder infinitely deep, with tree guide lines, drag-and-drop onto tree folders, and live auto-refresh.
-- **"This PC" Dashboard:** Displays system folders plus **Devices and Drives** with live **Windows storage capacity meters** (`XX GB free of YY GB`, `%` used, low-space alert coloring) and one-click **Eject** for removable volumes.
-- **5-Tab Fluent Ribbon (`File`, `Home`, `Share & Zip`, `View`, `Power Tools`):** Collapsible Windows Ribbon with tactile hover cards, full-color icons, and native dropdown menus.
-- **Multi-Tab Browsing & Dual-Pane Split (`⌘T`, `⌘D`):** Browser-style tabs in every pane plus optional side-by-side **Dual-Pane Commander** mode with **Copy → Other Pane** and **Move → Other Pane**.
-- **Clickable Breadcrumb & Direct-Input Address Bar:** Click any breadcrumb segment to jump up, or click the edit icon / `⇧⌘G` to type or paste any POSIX path (`~/Downloads`, `/etc`, `This PC`).
-- **Real Cut & Paste (`⌘X` / `⌘V`) + New File Templates:** Dimmed cut items, move-on-paste, create shortcuts (symlinks), and instant **New File** templates (`.txt`, `.md`, `.json`, `.py`, `.sh`, `.html`, or custom filenames).
+- **Full Expandable Folder Tree Sidebar:** Lazy-loaded recursive directory tree lets you expand any subfolder infinitely deep, with tree guide lines, drag-and-drop onto tree nodes, and live subfolder auto-refresh without collapsing open branches.
+- **"This PC" Dashboard:** Quick folders plus **Devices and Drives** cards with Windows-style storage capacity meters (`XX GB free of YY GB`, `%` used, low-space alert coloring) and one-click **Eject** for removable drives.
+- **5-Tab Fluent Ribbon (`File`, `Home`, `Share & Zip`, `View`, `Power Tools`):** Collapsible Windows Ribbon with interactive hover cards and native popup menus.
+- **Multi-Tab Browsing (`⌘T`) & Dual-Pane Split (`⌘D`):** Browser-style tabs in each pane plus side-by-side **Dual-Pane Commander** mode with **Copy → Other Pane** and **Move → Other Pane**.
+- **Breadcrumb & Direct-Input Address Bar:** Clickable path chips or direct path typing (`~/Downloads`, `/etc`, `This PC`, `⇧⌘G`).
+- **Real Cut & Paste (`⌘X` / `⌘V`) + 6 New File Templates:** Dimmed cut items, real move-on-paste, create shortcuts (symlinks), and one-click creation of `.txt`, `.md`, `.json`, `.py`, `.sh`, `.html`, or custom files.
 
-### macOS Finder Power Features Included
+### macOS Finder Power Features
 - **5 View Modes (`⌘1`–`⌘4`):**
-  1. **Details Table** (sortable Name, Date Modified, Type, Size, POSIX Permissions, optional item checkboxes)
+  1. **Details Table** (sortable Name, Date Modified, Type, Size, POSIX Permissions + optional Windows item checkboxes)
   2. **Large Icons** & **Medium Icons** (async `QuickLookThumbnailing` previews for images, PDFs, and videos)
-  3. **Finder Miller Columns** (cascading multi-column browser with live rightmost file inspector)
-  4. **Windows Tiles** (thumbnail + kind + file size cards)
-- **Native Full-Color "Open With" & Finder Color Tags:** Auto-discovers compatible installed macOS applications with their real `16×16` app icons, plus 7 **macOS Finder Color Tags** (`Red`, `Orange`, `Yellow`, `Green`, `Blue`, `Purple`, `Gray`) synced directly via filesystem `xattr`s.
-- **Quick Look (`Space`) & Side Panes:** Press `Space` for macOS's native floating Quick Look window, or dock the **Preview Pane** or **Details Inspector Pane** on the right.
-- **`.app` Package Support:** Double-click `.app` bundles to launch them, or right-click → **Show Package Contents** to browse inside `Contents/`.
+  3. **Finder Miller Columns** (cascading multi-column browser with live file inspector)
+  4. **Windows Tiles** (thumbnail + file type + size cards)
+- **Native Full-Color "Open With" & Finder Color Tags:** Auto-discovers installed macOS apps with their real `16×16` icons, plus all 7 **macOS Finder Color Tags** (`Red`, `Orange`, `Yellow`, `Green`, `Blue`, `Purple`, `Gray`) persisted directly to filesystem `xattr`s.
+- **Quick Look (`Space`) & `.app` Package Support:** Press `Space` for macOS's floating Quick Look preview (or dock the **Preview** / **Details** pane), double-click `.app` bundles to launch, or right-click → **Show Package Contents**.
 
-### Built-In Power Tools & Real-Time Watcher
-- **Real-Time Filesystem Watcher (`kqueue` + `FSEvents`):** Files and folders created, modified, resized, or deleted by external apps (browsers, Terminal, Git, editors) appear and update automatically within ~0.1s without manual refresh.
-- **Archive Create & Extract:** Compress to `.zip`, `.tar.gz`, or `.tar`, and **Extract Here** or **Extract to Subfolder** safely without shell interpolation.
-- **Batch Rename (`F2` on multiple items):** Find & Replace, Add Prefix/Suffix, Numbered Sequence (`001, 002...`), and Case Conversion with live preview.
-- **Permissions (`chmod`), Lock (`uchg`) & `CryptoKit` Checksums:** Interactive Read/Write/Execute permission matrix (`0755`, `0644`, `0600`), Finder Immutable Lock toggle, recursive folder size calculator, and built-in `MD5`, `SHA-1`, and `SHA-256` hash verifier.
-- **Deep Subfolder Search & Type Filters:** Search current directory or recursively across all subfolders, filtered by `Folders`, `Documents`, `Images`, `Code & Text`, `Audio & Video`, or `Archives`.
-
----
-
-## Requirements
-
-- **macOS 13.0 (Ventura) or later** (Apple Silicon & Intel)
-- **Xcode** *or* **Apple Command Line Tools** (`xcode-select --install` — works out of the box with Swift 5.8+ without needing full Xcode!)
+### Live Watcher & Built-In Power Tools
+- **Real-Time Filesystem Watcher (`kqueue` + `FSEvents`):** External downloads, Terminal/Git edits, file size updates, and new folders appear automatically in ~0.1s without manual refresh.
+- **Archive Create & Extract:** Compress to `.zip`, `.tar.gz`, or `.tar`, and **Extract Here** or **Extract to Subfolder** safely without shell string interpolation.
+- **4-Mode Batch Rename (`F2`):** Find & Replace, Prefix/Suffix, Numbered Sequence (`001, 002...`), and Case Conversion with live preview.
+- **Permissions (`chmod`), Lock (`uchg`) & `CryptoKit` Checksums:** Interactive Read/Write/Execute matrix (`0755`, `0644`, `0600`), Finder Immutable Lock toggle, recursive folder size calculator, and `MD5` / `SHA-1` / `SHA-256` hash verifier.
+- **Deep Recursive Search & Type Filters:** Search current folder or all subfolders, filtered by `Folders`, `Documents`, `Images`, `Code & Text`, `Audio & Video`, or `Archives`.
 
 ---
 
-## Build & Install
+## Quick Download or Build from Source
 
-### Build and install directly to `/Applications`
+### Option A: Download Prebuilt Universal App (macOS 13.0+, Apple Silicon & Intel)
+1. Download **`Windows-Style-Mac-Explorer-v2.0.0-macOS-Universal.zip`** from the **[Latest GitHub Release](https://github.com/tronbiniyam/windows-style-mac-explorer/releases/latest)**.
+2. Unzip and move **`Windows Style Mac Explorer.app`** into `/Applications`.
+3. *(First launch of unsigned open-source app)* Right-click the app → **Open** (or run `xattr -dr com.apple.quarantine "/Applications/Windows Style Mac Explorer.app"`).
+
+### Option B: Build from Source (Works with Xcode *or* Command Line Tools Alone!)
 
 ```bash
 git clone https://github.com/tronbiniyam/windows-style-mac-explorer.git
@@ -57,17 +71,9 @@ cd windows-style-mac-explorer
 open "/Applications/Windows Style Mac Explorer.app"
 ```
 
-### Build a standalone `.app` bundle into `./dist`
+Run the 82-assertion automated test suite:
 
 ```bash
-./scripts/build-app.sh
-open "dist/Windows Style Mac Explorer.app"
-```
-
-### Run the 82-check automated test suite
-
-```bash
-chmod +x scripts/run-tests.sh
 ./scripts/run-tests.sh
 ```
 
@@ -96,10 +102,23 @@ chmod +x scripts/run-tests.sh
 
 ---
 
-## Privacy & Security
+## Roadmap & Ideas for Contributors
 
-- **100% Offline & Local:** Zero network entitlements, zero analytics/telemetry, and zero third-party Swift packages.
-- **Safe Subprocess Execution:** Archive operations call `/usr/bin/zip`, `/usr/bin/tar`, and `/usr/bin/ditto` directly via `Foundation.Process` with `--` argument guards (no `sh -c` shell execution).
+We welcome developers worldwide to contribute new features and advanced modules! See **[ROADMAP.md](ROADMAP.md)** for the full specification and **[CONTRIBUTING.md](CONTRIBUTING.md)** for the codebase architecture guide.
+
+| Area | Planned Features & Advanced Contributor Projects |
+| --- | --- |
+| **Undo & Transfer Queue** | Multi-step Undo/Redo (`⌘Z`), queued copy/move manager with pause/resume, `MB/s` speed graph & conflict comparison dialog |
+| **Virtual Archive Folders** | Browse inside `.zip`, `.7z`, `.tar.gz`, `.dmg`, and `.iso` like normal folders without full extraction; drag single files out |
+| **Cloud & Network VFS** | Pluggable `FileSystemProvider` for built-in **SFTP / SSH**, **FTP**, **SMB / NAS discovery**, WebDAV, S3/R2 buckets & iCloud sync controls |
+| **Git & Developer Tools** | TortoiseGit-style status icon badges (`Modified`, `Staged`, `Untracked`), branch indicator pill, inline Git diff & right-click Git menu |
+| **Storage & Duplicates** | Interactive WinDirStat / DaisyDisk-style disk treemap visualizer, streaming `SHA-256` duplicate file finder & `node_modules` cache cleaner |
+| **Terminal & Plugins** | Docked bottom `zsh` PTY terminal auto-synced with active folder, `⌘K` fuzzy Command Palette & user Quick-Action scripts/plugins |
+| **Viewers & Folder Sync** | Side-by-side **Two-Way Folder Compare & Sync**, inline code/Markdown quick editor, binary Hex viewer, SQLite/CSV preview & EXIF scrubber |
+| **Full-Text Search** | Search text *inside* PDFs, code, and documents (`PDFKit` / Spotlight), regex & `size:>10MB ext:pdf` queries, and saved Smart Folders |
+| **Skins & System Hooks** | Switchable **Windows 11 Command Bar** / **Windows 10 Ribbon** / **Classic** modes, saved tab workspaces, `Ctrl` keymap option, Homebrew Cask & 20+ language translations |
+
+---
 
 ## Credits & License
 

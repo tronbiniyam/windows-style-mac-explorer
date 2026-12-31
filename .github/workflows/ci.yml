@@ -1,0 +1,22 @@
+name: macOS Build & Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run 82-check automated feature test suite
+        run: |
+          chmod +x scripts/run-tests.sh scripts/build-app.sh
+          ./scripts/run-tests.sh
+
+      - name: Build release .app bundle
+        run: ./scripts/build-app.sh
