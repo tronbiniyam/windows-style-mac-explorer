@@ -202,6 +202,8 @@ struct ExplorerMenuCommands: Commands {
                     .keyboardShortcut(.upArrow, modifiers: [.command])
                 Divider()
                 Button("This PC") { workspace?.activePane.go(to: VirtualLocation.thisPCURL) }
+                Button("iPhone & Storage Copier") { workspace?.openIPhoneCopier() }
+                    .keyboardShortcut("i", modifiers: [.command, .shift])
                 Button("Home") { workspace?.activePane.go(to: FileManager.default.homeDirectoryForCurrentUser) }
             }
 
@@ -402,6 +404,7 @@ struct MainExplorerWindowView: View {
             Text(message)
         }
         .onAppear {
+            workspace.deviceCopier.startDeviceBrowser()
             if !AppDelegate.pendingStartupURLs.isEmpty {
                 let urls = AppDelegate.pendingStartupURLs
                 AppDelegate.pendingStartupURLs.removeAll()

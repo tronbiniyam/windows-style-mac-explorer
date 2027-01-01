@@ -34,6 +34,8 @@ struct ExplorerPaneContainerView: View {
             Group {
                 if pane.isThisPC {
                     ThisPCDashboardView(workspace: workspace, pane: pane, onActivate: activate)
+                } else if pane.isIPhoneCopier {
+                    IPhoneCopierDashboardView(workspace: workspace, copier: workspace.deviceCopier)
                 } else {
                     switch pane.viewMode {
                     case .details:
@@ -86,6 +88,7 @@ struct ThisPCDashboardView: View {
     let onActivate: () -> Void
 
     @State private var foldersExpanded = true
+    @State private var portableExpanded = true
     @State private var drivesExpanded = true
     @State private var selectedPlace: String?
     @State private var hoveredPlace: String?
@@ -213,6 +216,136 @@ struct ThisPCDashboardView: View {
                             .padding(.horizontal, 7)
                             .padding(.vertical, 1.5)
                             .background(Capsule().fill(windowsBlue.opacity(0.12)))
+                    }
+                }
+
+                // Portable Devices & Resumable Copier Section (iPhone / iPad USB + Any Storage Drive!)
+                DisclosureGroup(isExpanded: $portableExpanded) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 280, maximum: 360), spacing: 14)], spacing: 14) {
+                        // Always-available Resumable iPhone & Storage Copier Launcher Card
+                        let copierHovered = hoveredPlace == "portable:copier"
+                        HStack(spacing: 14) {
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                    .fill(fluentAccentGradient.opacity(0.16))
+                                    .frame(width: 46, height: 46)
+                                Image(systemName: "iphone.and.arrow.forward")
+                                    .font(.system(size: 21, weight: .semibold))
+                                    .foregroundStyle(windowsBlue)
+                            }
+                            .scaleEffect(copierHovered ? 1.05 : 1.0)
+
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack {
+                                    Text("iPhone & Storage Copier")
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .lineLimit(1)
+                                    Spacer()
+                                    Text("Auto-Resume")
+                                        .font(.system(size: 10, weight: .semibold))
+                                        .foregroundStyle(windowsBlue)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 1.5)
+                                        .background(Capsule().fill(windowsBlue.opacity(0.12)))
+                                }
+                                Text("Copy photos, videos & files from iPhone or any drive to Mac / SSD with live MB/s progress & mid-file byte resume.")
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(2)
+                            }
+                        }
+                        .padding(14)
+                        .background(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(copierHovered ? Color(nsColor: .controlBackgroundColor).opacity(0.96) : Color(nsColor: .controlBackgroundColor).opacity(0.68))
+                                .shadow(color: .black.opacity(copierHovered ? 0.08 : 0.03), radius: copierHovered ? 5 : 2, y: copierHovered ? 2 : 1)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(copierHovered ? windowsBlue.opacity(0.45) : Color.primary.opacity(0.08), lineWidth: 1)
+                        )
+                        .contentShape(Rectangle())
+                        .onHover { inside in
+                            withAnimation(.easeOut(duration: 0.14)) {
+                                hoveredPlace = inside ? "portable:copier" : (hoveredPlace == "portable:copier" ? nil : hoveredPlace)
+                            }
+                        }
+                        .onTapGesture {
+                            onActivate()
+                            pane.go(to: VirtualLocation.iPhoneCopierURL)
+                        }
+
+                        // Any Live Connected USB iPhones / iPads
+                        ForEach(workspace.deviceCopier.connectedDevices) { dev in
+                            let devKey = "ios:\(dev.id)"
+                            let isDevHovered = hoveredPlace == devKey
+                            HStack(spacing: 14) {
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                        .fill(Color.green.opacity(0.14))
+                                        .frame(width: 46, height: 46)
+                                    Image(systemName: "iphone")
+                                        .font(.system(size: 22, weight: .medium))
+                                        .foregroundStyle(.green)
+                                }
+                                .scaleEffect(isDevHovered ? 1.05 : 1.0)
+
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack {
+                                        Text(dev.name)
+                                            .font(.system(size: 13, weight: .semibold))
+                                            .lineLimit(1)
+                                        Spacer()
+                                        if let bat = dev.batteryLevel {
+                                            Text("\(bat)%")
+                                                .font(.system(size: 10, weight: .semibold))
+                                                .foregroundStyle(.green)
+                                                .padding(.horizontal, 6)
+                                                .padding(.vertical, 1.5)
+                                                .background(Capsule().fill(Color.green.opacity(0.14)))
+                                        }
+                                    }
+                                    Text(dev.statusMessage)
+                                        .font(.system(size: 10.5))
+                                        .foregroundStyle(dev.isLocked ? .orange : .secondary)
+                                        .lineLimit(2)
+                                }
+                            }
+                            .padding(14)
+                            .background(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill(isDevHovered ? Color(nsColor: .controlBackgroundColor).opacity(0.96) : Color(nsColor: .controlBackgroundColor).opacity(0.68))
+                                    .shadow(color: .black.opacity(isDevHovered ? 0.08 : 0.03), radius: isDevHovered ? 5 : 2, y: isDevHovered ? 2 : 1)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .strokeBorder(isDevHovered ? Color.green.opacity(0.45) : Color.primary.opacity(0.08), lineWidth: 1)
+                            )
+                            .contentShape(Rectangle())
+                            .onHover { inside in
+                                withAnimation(.easeOut(duration: 0.14)) {
+                                    hoveredPlace = inside ? devKey : (hoveredPlace == devKey ? nil : hoveredPlace)
+                                }
+                            }
+                            .onTapGesture {
+                                onActivate()
+                                workspace.openIPhoneCopier(selectingDeviceID: dev.id)
+                            }
+                        }
+                    }
+                    .padding(.top, 10)
+                } label: {
+                    HStack(spacing: 6) {
+                        Text("Portable Devices & Resumable Copier")
+                            .font(.system(size: 13.5, weight: .semibold))
+                        if !workspace.deviceCopier.connectedDevices.isEmpty {
+                            Text("\(workspace.deviceCopier.connectedDevices.count) USB connected")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(.green)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 1.5)
+                                .background(Capsule().fill(Color.green.opacity(0.14)))
+                        }
                     }
                 }
 

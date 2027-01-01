@@ -345,6 +345,10 @@ struct NavigationPane: View {
                     sidebarSectionHeader(title: "Devices and drives", icon: "internaldrive", color: windowsBlue, expanded: $drivesExpanded)
                     if drivesExpanded {
                         VStack(alignment: .leading, spacing: 2) {
+                            iPhoneCopierSidebarRow
+                            ForEach(workspace.deviceCopier.connectedDevices) { dev in
+                                connectedIOSDeviceSidebarRow(dev)
+                            }
                             ForEach(volumeNodes, id: \.volume.id) { entry in
                                 HStack(alignment: .top, spacing: 2) {
                                     FolderTreeRowView(node: entry.node, workspace: workspace)
@@ -445,6 +449,94 @@ struct NavigationPane: View {
             .background(
                 RoundedRectangle(cornerRadius: 4)
                     .fill(active ? windowsBlue.opacity(0.18) : Color.clear)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var iPhoneCopierSidebarRow: some View {
+        let isSelected = workspace.activePane.isIPhoneCopier
+        return Button {
+            workspace.openIPhoneCopier()
+        } label: {
+            HStack(spacing: 7) {
+                Image(systemName: "iphone.and.arrow.forward")
+                    .font(.system(size: 13))
+                    .foregroundStyle(windowsBlue)
+                    .frame(width: 16)
+                Text("iPhone & Storage Copier")
+                    .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                switch workspace.deviceCopier.runState {
+                case .copying:
+                    let pct = workspace.deviceCopier.bytesTargetTotal > 0
+                        ? Int((Double(workspace.deviceCopier.bytesCopiedTotal) / Double(workspace.deviceCopier.bytesTargetTotal)) * 100)
+                        : 0
+                    Text("\(pct)%")
+                        .font(.system(size: 9.5, weight: .bold))
+                        .foregroundStyle(windowsBlue)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(windowsBlue.opacity(0.14)))
+                case .interrupted:
+                    Image(systemName: "exclamationmark.arrow.triangle.2.circlepath")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.orange)
+                default:
+                    EmptyView()
+                }
+            }
+            .padding(.vertical, 4)
+            .padding(.horizontal, 8)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(isSelected ? windowsBlue.opacity(0.16) : Color.clear)
+            )
+            .overlay(alignment: .leading) {
+                if isSelected {
+                    Capsule()
+                        .fill(fluentAccentGradient)
+                        .frame(width: 3, height: 14)
+                        .padding(.leading, 2)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func connectedIOSDeviceSidebarRow(_ dev: ConnectedIOSDevice) -> some View {
+        let isSelected = workspace.activePane.isIPhoneCopier && workspace.deviceCopier.selectedDeviceID == dev.id && !workspace.deviceCopier.selectedSourceModeIsFolder
+        return Button {
+            workspace.openIPhoneCopier(selectingDeviceID: dev.id)
+        } label: {
+            HStack(spacing: 7) {
+                Image(systemName: "iphone")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.green)
+                    .frame(width: 16)
+                Text(dev.name)
+                    .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                if dev.isLocked {
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(.orange)
+                } else if !dev.items.isEmpty {
+                    Text("\(dev.items.count)")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(.vertical, 4)
+            .padding(.horizontal, 8)
+            .padding(.leading, 10)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(isSelected ? windowsBlue.opacity(0.15) : Color.clear)
             )
             .contentShape(Rectangle())
         }

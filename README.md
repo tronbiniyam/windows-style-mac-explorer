@@ -1,4 +1,4 @@
-# Windows Style Mac Explorer (v2.1)
+# Windows Style Mac Explorer (v2.2)
 
 <p align="center">
   <img src="packaging/icon_master.png" width="136" alt="Windows Style Mac Explorer App Icon" />
@@ -27,7 +27,7 @@
 
 ---
 
-## What the Current Version (v2.0) Includes
+## What the Current Version (v2.2) Includes
 
 ### Windows Explorer Experience
 - **Full Expandable Folder Tree Sidebar:** Lazy-loaded recursive directory tree lets you expand any subfolder infinitely deep, with tree guide lines, drag-and-drop onto tree nodes, and live subfolder auto-refresh without collapsing open branches.
@@ -46,7 +46,13 @@
 - **Native Full-Color "Open With" & Finder Color Tags:** Auto-discovers installed macOS apps with their real `16×16` icons, plus all 7 **macOS Finder Color Tags** (`Red`, `Orange`, `Yellow`, `Green`, `Blue`, `Purple`, `Gray`) persisted directly to filesystem `xattr`s.
 - **Quick Look (`Space`) & `.app` Package Support:** Press `Space` for macOS's floating Quick Look preview (or dock the **Preview** / **Details** pane), double-click `.app` bundles to launch, or right-click → **Show Package Contents**.
 
-### Live Watcher, Undo/Redo Journal, Transfer Queue & Power Tools
+### Resumable iPhone & Storage Copier, Undo/Redo Journal, Transfer Queue & Power Tools
+- **Resumable iPhone / iPad & External Storage Copier (`⇧⌘I`):**
+  - **Direct USB iPhone & iPad Discovery (`ImageCaptureCore`) + Folder/Drive Mode:** Plug in your iPhone/iPad via USB cable (or pick any source folder/drive) and copy thousands of photos, 4K `.MOV`/`.MP4` videos, `RAW` files, and documents directly to your Mac or an external SSD/USB/HDD — bypassing clunky Finder/Photos imports.
+  - **Two-Level Auto-Resume (Never Starts Over!):**
+    1. *Whole-file instant skip:* Already-copied files matching exact byte sizes on the destination drive are skipped in `0ms`.
+    2. *Mid-file exact byte-offset `.explorer.part` resume:* Large multi-gigabyte 4K videos stream in `2 MB` chunks to `<filename>.explorer.part` (flushed to disk every `8 MB`) alongside a persistent `.explorer-copy-resume.json` manifest. If your Lightning/USB-C cable disconnects, external drive unplugs, or Mac restarts at `3.4 GB` of a `5 GB` video, reconnecting **resumes straight from byte `3.4 GB`** instead of restarting from `0%`!
+  - **Live Progress, `MB/s` Graph & Auto Date Organization:** Real-time per-file & batch progress bars, `MB/s` throughput graph, ETA, media filters (*New / Incomplete Only*, *Videos Only*, *Photos & RAW Only*, *All Files*), and optional date subfolder organization (`Keep Folder Structure`, `By Month 2026-12`, or `By Year/Month 2026/12`).
 - **Multi-Step Undo & Redo Journal (`⌘Z` / `⇧⌘Z` / `⌘Y`):** Full reversible operation history across Move, Copy, Duplicate, Rename, Batch Rename, New Folder/File, Symlinks, Finder Color Tags, `chmod` Permissions/Lock, **restoring deleted items from Trash**, and even **restoring Replaced files**!
 - **Floating Transfer Queue & `MB/s` Throughput Graph:** 1 MB chunked streaming copy/move engine with real-time **`MB/s` area sparkline graph**, peak speed, ETA, mid-file **Pause / Resume**, and multi-job queue management.
 - **Smart Conflict Dialog (`Replace` / `Skip` / `Keep Both` / `Compare`):** Side-by-side *Newer* / *Larger* badges plus one-click **`SHA-256` & inline `+/-` text diff comparison** before overwriting, with *"Apply to remaining conflicts"* support.
@@ -62,7 +68,7 @@
 ## Quick Download or Build from Source
 
 ### Option A: Download Prebuilt Universal App (macOS 13.0+, Apple Silicon & Intel)
-1. Download **`Windows-Style-Mac-Explorer-v2.0.0-macOS-Universal.zip`** from the **[Latest GitHub Release](https://github.com/tronbiniyam/windows-style-mac-explorer/releases/latest)**.
+1. Download **`Windows-Style-Mac-Explorer-v2.2.0-macOS-Universal.zip`** from the **[Latest GitHub Release](https://github.com/tronbiniyam/windows-style-mac-explorer/releases/latest)**.
 2. Unzip and move **`Windows Style Mac Explorer.app`** into `/Applications`.
 3. *(First launch of unsigned open-source app)* Right-click the app → **Open** (or run `xattr -dr com.apple.quarantine "/Applications/Windows Style Mac Explorer.app"`).
 
@@ -75,7 +81,7 @@ cd windows-style-mac-explorer
 open "/Applications/Windows Style Mac Explorer.app"
 ```
 
-Run the 82-assertion automated test suite:
+Run the 14-suite automated test suite:
 
 ```bash
 ./scripts/run-tests.sh
@@ -97,6 +103,7 @@ Run the 82-assertion automated test suite:
 | `⌘X`, `⌘C`, `⌘V` | Cut, Copy, and Paste |
 | `⌥⌘V` | Move Copied Items Here (Finder Move-Paste) |
 | `⇧⌘D` | Duplicate Selected Items |
+| `⇧⌘I` | Open Resumable iPhone & Storage Copier |
 | `⌘I` | Properties / Permissions / Checksums |
 | `⌘1` / `⌘2` / `⌘3` / `⌘4` | Large Icons / Details / Columns / Tiles View |
 | `⇧⌘.` | Show / Hide Hidden Dotfiles |

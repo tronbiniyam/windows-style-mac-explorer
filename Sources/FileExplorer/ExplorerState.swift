@@ -205,6 +205,7 @@ final class ExplorerPane: ObservableObject, Identifiable {
     var back: [URL] { tabs[activeTabIndex].back }
     var forward: [URL] { tabs[activeTabIndex].forward }
     var isThisPC: Bool { VirtualLocation.isThisPC(current) }
+    var isIPhoneCopier: Bool { VirtualLocation.isIPhoneCopier(current) }
     var activeTagFilter: FinderTag? { VirtualLocation.parseTag(current) }
     var isRealDirectory: Bool { !VirtualLocation.isVirtual(current) }
 
@@ -310,6 +311,11 @@ final class ExplorerPane: ObservableObject, Identifiable {
             go(to: VirtualLocation.thisPCURL)
             return
         }
+        let lower = trimmed.lowercased()
+        if lower == "iphone" || lower == "iphone copier" || lower == "iphone & storage copier" {
+            go(to: VirtualLocation.iPhoneCopierURL)
+            return
+        }
         let expanded = (trimmed as NSString).expandingTildeInPath
         let url = URL(fileURLWithPath: expanded)
         var isDir: ObjCBool = false
@@ -330,7 +336,7 @@ final class ExplorerPane: ObservableObject, Identifiable {
         searchTask?.cancel()
         isSearching = false
 
-        if isThisPC {
+        if isThisPC || isIPhoneCopier {
             stopDirectoryWatcher()
             items = []
             visible = []
@@ -610,6 +616,7 @@ final class WorkspaceModel: ObservableObject {
     let clickTracker = ClickTracker()
     let undoJournal = UndoRedoJournal()
     let transferManager = TransferQueueManager()
+    let deviceCopier = ResumableDeviceCopierManager()
     private static let defaultPins = ["Desktop", "Downloads", "Documents", "Pictures", "Movies", "Music"]
         .map { FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent($0).path }
 
@@ -670,6 +677,7 @@ final class WorkspaceModel: ObservableObject {
         p2.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
         undoJournal.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
         transferManager.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
+        deviceCopier.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &cancellables)
 
         undoJournal.onAfterUndoOrRedo = { [weak self] in
             self?.reloadAll()
@@ -723,6 +731,17 @@ final class WorkspaceModel: ObservableObject {
         primaryPane.reload()
         if showDualPane { secondaryPane.reload() }
         treeRefreshToken = UUID()
+    }
+
+    func openIPhoneCopier(selectingDeviceID: String? = nil) {
+        if deviceCopier.simulatedSourceProvider == nil {
+            deviceCopier.startDeviceBrowser()
+        }
+        if let devID = selectingDeviceID {
+            deviceCopier.selectedDeviceID = devID
+            deviceCopier.selectedSourceModeIsFolder = false
+        }
+        activePane.go(to: VirtualLocation.iPhoneCopierURL)
     }
 
     func undo() {

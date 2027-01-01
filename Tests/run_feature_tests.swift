@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import Foundation
 import SwiftUI
 
@@ -65,6 +66,7 @@ final class TestHarness {
         await test11_DialogsInspectorDualPaneAndWindowIntegration(in: sandbox)
         await test12_RealTimeExternalFilesystemWatcher(in: sandbox)
         await test13_UndoRedoTransferQueueSmartConflictsAndVerifiedCopy(in: sandbox)
+        await test14_IPhoneAndStorageResumableCopierDisconnectAndByteResume(in: sandbox)
 
         print("\n========================================================")
         print("TEST SUMMARY: \(passed) passed, \(failed) failed")
@@ -755,6 +757,210 @@ final class TestHarness {
         journalHost.frame = NSRect(x: 0, y: 0, width: 480, height: 380)
         journalHost.layoutSubtreeIfNeeded()
         check(journalHost.bounds.width == 480, "OperationJournalSheet renders recorded history cleanly")
+    }
+
+    // 14. Resumable iPhone & Storage Copier: Mid-File Disconnect (.explorer.part), Exact Byte-Offset Resume, Auto-Resume & SHA-256 Match
+    func test14_IPhoneAndStorageResumableCopierDisconnectAndByteResume(in root: URL) async {
+        print("[14/14] Testing Resumable iPhone & Storage Copier (Mid-File Disconnect & Exact Byte-Offset Resume)...")
+        let destDir = root.appendingPathComponent("t14_iphone_dest")
+        try! FileManager.default.createDirectory(at: destDir, withIntermediateDirectories: true)
+
+        let ws = WorkspaceModel()
+        ws.openIPhoneCopier()
+        check(ws.primaryPane.isIPhoneCopier, "openIPhoneCopier navigates active pane to VirtualLocation.iPhoneCopierURL")
+        check(displayName(VirtualLocation.iPhoneCopierURL) == "iPhone & Storage Copier", "VirtualLocation displayName resolves cleanly")
+
+        // Deterministic synthetic payloads: 512 KB photo, 5 MB multi-chunk video, 1 MB HEIC photo
+        let jpgBytes = Data((0..<(512 * 1024)).map { UInt8(($0 * 7) & 0xFF) })
+        let movSize = 5 * 1_048_576
+        let movBytes = Data((0..<movSize).map { UInt8(($0 * 13 + 3) & 0xFF) })
+        let heicBytes = Data((0..<1_048_576).map { UInt8(($0 * 17 + 9) & 0xFF) })
+
+        let expectedMovSHA = SHA256.hash(data: movBytes).map { String(format: "%02x", $0) }.joined()
+
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 0)!
+        let dec2026 = cal.date(from: DateComponents(year: 2026, month: 12, day: 20, hour: 10))!
+        let jan2027 = cal.date(from: DateComponents(year: 2027, month: 1, day: 1, hour: 12))!
+
+        final class FaultState {
+            private let lock = NSLock()
+            private var disconnectAt2MB = true
+            private var jpgReads = 0
+            private var movOffsetsRequested: [Int64] = []
+
+            func recordJpgRead() {
+                lock.lock()
+                jpgReads += 1
+                lock.unlock()
+            }
+
+            func checkShouldDisconnectAndRecordMovOffset(_ offset: Int64) -> Bool {
+                lock.lock()
+                let shouldDrop = disconnectAt2MB && offset >= 2 * 1_048_576
+                movOffsetsRequested.append(offset)
+                lock.unlock()
+                return shouldDrop
+            }
+
+            func resetForResume() -> Int {
+                lock.lock()
+                disconnectAt2MB = false
+                let before = jpgReads
+                movOffsetsRequested.removeAll()
+                lock.unlock()
+                return before
+            }
+
+            func snapshot() -> (jpgReads: Int, movOffsets: [Int64]) {
+                lock.lock()
+                let res = (jpgReads, movOffsetsRequested)
+                lock.unlock()
+                return res
+            }
+        }
+        let fault = FaultState()
+
+        let makeSlice: (Data, Int64, Int64) -> Data = { blob, offset, length in
+            let start = Int(offset)
+            let end = min(blob.count, start + Int(length))
+            guard start < end else { return Data() }
+            return blob.subdata(in: start..<end)
+        }
+
+        let simItems: [PortableTransferItem] = [
+            PortableTransferItem(
+                id: "100APPLE/IMG_1001.JPG:\(jpgBytes.count)",
+                name: "IMG_1001.JPG",
+                relativeSubdirectory: "",
+                deviceFolderLabel: "100APPLE",
+                byteSize: Int64(jpgBytes.count),
+                createdDate: dec2026,
+                modifiedDate: dec2026,
+                category: .photo,
+                readChunkHandler: { offset, length in
+                    fault.recordJpgRead()
+                    return makeSlice(jpgBytes, offset, length)
+                },
+                fallbackDownloadHandler: nil,
+                requestThumbnailHandler: nil
+            ),
+            PortableTransferItem(
+                id: "100APPLE/IMG_1002.MOV:\(movBytes.count)",
+                name: "IMG_1002.MOV",
+                relativeSubdirectory: "",
+                deviceFolderLabel: "100APPLE",
+                byteSize: Int64(movBytes.count),
+                createdDate: dec2026,
+                modifiedDate: dec2026,
+                category: .video,
+                readChunkHandler: { offset, length in
+                    if fault.checkShouldDisconnectAndRecordMovOffset(offset) {
+                        throw ResumableCopierError.sourceUnavailable("Simulated USB cable disconnect at 2 MB!")
+                    }
+                    return makeSlice(movBytes, offset, length)
+                },
+                fallbackDownloadHandler: nil,
+                requestThumbnailHandler: nil
+            ),
+            PortableTransferItem(
+                id: "101APPLE/IMG_1003.HEIC:\(heicBytes.count)",
+                name: "IMG_1003.HEIC",
+                relativeSubdirectory: "",
+                deviceFolderLabel: "101APPLE",
+                byteSize: Int64(heicBytes.count),
+                createdDate: jan2027,
+                modifiedDate: jan2027,
+                category: .photo,
+                readChunkHandler: { offset, length in
+                    makeSlice(heicBytes, offset, length)
+                },
+                fallbackDownloadHandler: nil,
+                requestThumbnailHandler: nil
+            ),
+        ]
+
+        let copier = ws.deviceCopier
+        copier.setDestinationFolder(destDir)
+        copier.organization = .yearMonthFlat
+        copier.mediaFilter = .all
+        copier.simulatedSourceProvider = {
+            (id: "SIM-IOS-001", name: "Simulated iPhone", items: simItems)
+        }
+
+        // Phase 1: Start copy -> drops mid-file at 2 MB inside 5 MB IMG_1002.MOV!
+        copier.startOrResumeCopy()
+        let interrupted = await waitUntil(timeout: 8.0) {
+            if case .interrupted = copier.runState { return true }
+            return false
+        }
+        check(interrupted, "Copier transitions cleanly to .interrupted when iPhone cable disconnects mid-video")
+
+        let decFolder = destDir.appendingPathComponent("2026-12")
+        let janFolder = destDir.appendingPathComponent("2027-01")
+        let jpgFinal = decFolder.appendingPathComponent("IMG_1001.JPG")
+        let movFinal = decFolder.appendingPathComponent("IMG_1002.MOV")
+        let movPart = decFolder.appendingPathComponent("IMG_1002.MOV.explorer.part")
+        let heicFinal = janFolder.appendingPathComponent("IMG_1003.HEIC")
+        let manifestURL = destDir.appendingPathComponent(".explorer-copy-resume.json")
+
+        check(FileManager.default.fileExists(atPath: jpgFinal.path), "IMG_1001.JPG completed before disconnect")
+        check(!FileManager.default.fileExists(atPath: movFinal.path), "Incomplete IMG_1002.MOV is not prematurely promoted")
+        let savedPartSize = ((try? FileManager.default.attributesOfItem(atPath: movPart.path)[.size] as? NSNumber)?.int64Value) ?? -1
+        check(
+            savedPartSize == 2 * 1_048_576 && copier.destinationState(for: simItems[1]) == .partialBytes(2 * 1_048_576),
+            "Partial IMG_1002.MOV.explorer.part preserves exact 2,097,152 bytes on disk"
+        )
+        check(
+            FileManager.default.fileExists(atPath: manifestURL.path) && copier.savedManifest?.completedFileIDs.count == 1,
+            "Persistent .explorer-copy-resume.json manifest records completed items across disconnects"
+        )
+
+        // Phase 2: Reconnect cable (clear fault) and trigger auto-resume!
+        let jpgReadsBeforeResume = fault.resetForResume()
+
+        copier.attemptAutoResumeIfWaiting()
+        let completed = await waitUntil(timeout: 8.0) {
+            if case .completed = copier.runState { return true }
+            return false
+        }
+        check(completed, "attemptAutoResumeIfWaiting automatically resumes and finishes transfer after reconnect")
+
+        let snap = fault.snapshot()
+        let jpgReadsAfterResume = snap.jpgReads
+        let resumedMovOffsets = snap.movOffsets
+
+        check(
+            copier.skippedAlreadyCopied == 1 && jpgReadsAfterResume == jpgReadsBeforeResume,
+            "Resume skips already-copied IMG_1001.JPG in 0ms without re-reading from iPhone"
+        )
+        check(
+            copier.resumedPartialFiles == 1 && resumedMovOffsets.first == 2 * 1_048_576,
+            "Resume seeks straight to byte offset 2,097,152 on IMG_1002.MOV without re-reading first 2 MB"
+        )
+        check(
+            !FileManager.default.fileExists(atPath: movPart.path) && FileManager.default.fileExists(atPath: movFinal.path),
+            "Completed IMG_1002.MOV.explorer.part is atomically promoted to IMG_1002.MOV"
+        )
+        check(
+            (try? computeSHA256Only(for: movFinal)) == expectedMovSHA,
+            "Resumed 5 MB IMG_1002.MOV matches exact SHA-256 checksum of original video byte-for-byte!"
+        )
+        check(
+            (try? Data(contentsOf: heicFinal)) == heicBytes,
+            "Remaining IMG_1003.HEIC copies into organized 2027-01 folder cleanly"
+        )
+        check(
+            !FileManager.default.fileExists(atPath: manifestURL.path),
+            "Resume manifest .explorer-copy-resume.json is cleaned up automatically after 100% completion"
+        )
+
+        // Phase 3: UI Dashboard Smoke Test
+        let dashHost = NSHostingView(rootView: IPhoneCopierDashboardView(workspace: ws, copier: copier))
+        dashHost.frame = NSRect(x: 0, y: 0, width: 1050, height: 680)
+        dashHost.layoutSubtreeIfNeeded()
+        check(dashHost.bounds.width == 1050, "IPhoneCopierDashboardView renders cleanly with catalog & progress bars")
+        copier.simulatedSourceProvider = nil
     }
 }
 

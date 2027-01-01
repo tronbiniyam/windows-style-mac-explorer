@@ -219,9 +219,14 @@ enum ArchiveFormat: String, CaseIterable, Identifiable {
 
 enum VirtualLocation {
     static let thisPCURL = URL(fileURLWithPath: "/__THIS_PC__")
+    static let iPhoneCopierURL = URL(fileURLWithPath: "/__IPHONE_COPIER__")
 
     static func isThisPC(_ url: URL) -> Bool {
         url.path == thisPCURL.path
+    }
+
+    static func isIPhoneCopier(_ url: URL) -> Bool {
+        url.path == iPhoneCopierURL.path
     }
 
     static func tagURL(_ tag: FinderTag) -> URL {
@@ -235,7 +240,7 @@ enum VirtualLocation {
     }
 
     static func isVirtual(_ url: URL) -> Bool {
-        isThisPC(url) || parseTag(url) != nil
+        isThisPC(url) || isIPhoneCopier(url) || parseTag(url) != nil
     }
 }
 
@@ -382,6 +387,7 @@ struct VolumeInfo: Identifiable, Hashable {
 
 func displayName(_ url: URL) -> String {
     if VirtualLocation.isThisPC(url) { return "This PC" }
+    if VirtualLocation.isIPhoneCopier(url) { return "iPhone & Storage Copier" }
     if let tag = VirtualLocation.parseTag(url) { return "\(tag.rawValue) Tag" }
     if url.path == "/" {
         return FileManager.default.displayName(atPath: "/")
@@ -558,6 +564,12 @@ struct FileIcon: View {
     var body: some View {
         if VirtualLocation.isThisPC(url) {
             Image(systemName: "desktopcomputer")
+                .resizable()
+                .scaledToFit()
+                .frame(width: size, height: size)
+                .foregroundStyle(windowsBlue)
+        } else if VirtualLocation.isIPhoneCopier(url) {
+            Image(systemName: "iphone.and.arrow.forward")
                 .resizable()
                 .scaledToFit()
                 .frame(width: size, height: size)

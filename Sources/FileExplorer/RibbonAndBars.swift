@@ -248,6 +248,16 @@ struct RibbonView: View {
                     RibbonLabel(title: "New\nitem", icon: "doc.badge.plus", color: windowsBlue, large: true, hasDropdown: true)
                 }
                 .disabled(!pane.isRealDirectory)
+
+                RibbonButton(
+                    title: "iPhone\nCopier",
+                    icon: "iphone.and.arrow.forward",
+                    color: windowsBlue,
+                    large: true,
+                    isActive: pane.isIPhoneCopier
+                ) {
+                    workspace.openIPhoneCopier()
+                }
             }
 
             RibbonGroup(title: "Open & Tags") {
@@ -509,6 +519,16 @@ struct RibbonView: View {
             }
 
             RibbonGroup(title: "Transfers & Integrity") {
+                RibbonButton(
+                    title: "iPhone\nCopier",
+                    icon: "iphone.and.arrow.forward",
+                    color: windowsBlue,
+                    large: true,
+                    isActive: pane.isIPhoneCopier
+                ) {
+                    workspace.openIPhoneCopier()
+                }
+
                 RibbonButton(
                     title: "Transfer\nQueue",
                     icon: "arrow.left.arrow.right.square.fill",
@@ -1003,6 +1023,13 @@ struct AddressBarView: View {
                             if pane.isThisPC {
                                 Image(systemName: "chevron.right").font(.system(size: 9)).foregroundStyle(.secondary)
                                 BreadcrumbChip(title: "This PC", isCurrent: true) {}
+                            } else if pane.isIPhoneCopier {
+                                BreadcrumbChip(title: "This PC", isCurrent: false) {
+                                    onActivate()
+                                    pane.go(to: VirtualLocation.thisPCURL)
+                                }
+                                Image(systemName: "chevron.right").font(.system(size: 9)).foregroundStyle(.secondary)
+                                BreadcrumbChip(title: "iPhone & Storage Copier", isCurrent: true) {}
                             } else if let tag = pane.activeTagFilter {
                                 Image(systemName: "chevron.right").font(.system(size: 9)).foregroundStyle(.secondary)
                                 BreadcrumbChip(title: "Tag: \(tag.rawValue)", isCurrent: true) {}
@@ -1085,6 +1112,11 @@ struct ExplorerStatusBar: View {
         HStack(spacing: 12) {
             if pane.isThisPC {
                 Label("\(VolumeInfo.mountedVolumes().count) drives mounted", systemImage: "internaldrive")
+            } else if pane.isIPhoneCopier {
+                Label(
+                    "\(itemCount(workspace.deviceCopier.filteredSourceItems.count)) in copier catalog",
+                    systemImage: "iphone.and.arrow.forward"
+                )
             } else {
                 Label(itemCount(pane.visible.count), systemImage: "folder")
 
@@ -1150,6 +1182,8 @@ struct ExplorerStatusBar: View {
                 .background(Capsule().fill(Color.green.opacity(0.12)))
             }
 
+            deviceCopierStatusPill
+
             Spacer()
 
             if let free = freeSpaceText {
@@ -1189,5 +1223,62 @@ struct ExplorerStatusBar: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 5)
         .background(.ultraThinMaterial)
+    }
+
+    @ViewBuilder
+    private var deviceCopierStatusPill: some View {
+        switch workspace.deviceCopier.runState {
+        case .copying:
+            let pct = workspace.deviceCopier.bytesTargetTotal > 0
+                ? Int((Double(workspace.deviceCopier.bytesCopiedTotal) / Double(workspace.deviceCopier.bytesTargetTotal)) * 100)
+                : 0
+            Button {
+                workspace.openIPhoneCopier()
+            } label: {
+                HStack(spacing: 5) {
+                    ProgressView().controlSize(.small).scaleEffect(0.58)
+                    Text(String(format: "Copier %d%% • %.1f MB/s", pct, workspace.deviceCopier.currentSpeedMBps))
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(windowsBlue)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 1.5)
+                .background(Capsule().fill(windowsBlue.opacity(0.12)))
+            }
+            .buttonStyle(.plain)
+            .help("Click to open iPhone & Storage Copier")
+        case .paused:
+            Button {
+                workspace.openIPhoneCopier()
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "pause.circle.fill")
+                    Text("Copier Paused — Resume")
+                }
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(.orange)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 1.5)
+                .background(Capsule().fill(Color.orange.opacity(0.14)))
+            }
+            .buttonStyle(.plain)
+        case .interrupted:
+            Button {
+                workspace.openIPhoneCopier()
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                    Text("Copier Interrupted — Resume Saved")
+                }
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(.orange)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 1.5)
+                .background(Capsule().fill(Color.orange.opacity(0.14)))
+            }
+            .buttonStyle(.plain)
+        default:
+            EmptyView()
+        }
     }
 }

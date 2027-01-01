@@ -389,6 +389,9 @@ enum NativeMenus {
         menu.addItem(ActionMenuItem(title: "Open \"This PC\" Overview", symbol: "desktopcomputer") {
             pane.go(to: VirtualLocation.thisPCURL)
         })
+        menu.addItem(ActionMenuItem(title: "iPhone & Storage Resumable Copier (⇧⌘I)", symbol: "iphone.and.arrow.forward", tintColor: .systemBlue) {
+            workspace.openIPhoneCopier()
+        })
         menu.addItem(.separator())
         menu.addItem(ActionMenuItem(title: "Open Terminal Here", symbol: "terminal") { workspace.openTerminal() })
         menu.addItem(ActionMenuItem(title: "Open in Code / Text Editor", symbol: "chevron.left.forwardslash.chevron.right") { workspace.openInEditor() })

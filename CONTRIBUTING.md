@@ -8,7 +8,7 @@ Check out **[ROADMAP.md](ROADMAP.md)** for dozens of ready-to-build feature and 
 
 ## Project Principles
 
-1. **100% Native & Lightweight:** Built with Apple's native frameworks (`SwiftUI`, `AppKit`, `QuickLookUI`, `QuickLookThumbnailing`, `CryptoKit`, `CoreServices`). Avoid heavy web runtimes or unnecessary external dependencies unless there is a compelling reason.
+1. **100% Native & Lightweight:** Built with Apple's native frameworks (`SwiftUI`, `AppKit`, `ImageCaptureCore`, `QuickLookUI`, `QuickLookThumbnailing`, `CryptoKit`, `CoreServices`). Avoid heavy web runtimes or unnecessary external dependencies unless there is a compelling reason.
 2. **macOS 13.0+ & Command Line Tools Friendly:** Keep compatibility with **macOS 13 (Ventura) and later**, and ensure `./scripts/build-app.sh` and `./scripts/run-tests.sh` work even on Macs that only have **Apple Command Line Tools** installed (without requiring a 30 GB full Xcode install).
 3. **Security & Privacy First:**
    - Never add telemetry, analytics, or unrequested network calls.
@@ -32,6 +32,8 @@ Check out **[ROADMAP.md](ROADMAP.md)** for dozens of ready-to-build feature and 
 | `Dialogs.swift` | *Properties / Permissions / Checksums* inspector sheet, 4-mode *Batch Rename* modal with live preview, docked *Preview Pane*, and *Details Inspector Pane* |
 | `TransferAndUndoEngine.swift` | Multi-step `UndoRedoJournal` (`⌘Z` / `⇧⌘Z`), chunked 1 MB streaming `TransferQueueManager` with `TransferControlGate` pause/resume, post-write `SHA-256` Verified Copy, and `FileConflictPrompt` SHA-256/text-diff comparator |
 | `TransferAndConflictViews.swift` | Floating Windows 10/11 *Transfer Queue* card with live `MB/s` `ThroughputSparklineView`, *Smart Conflict Resolution* dialog (*Replace / Skip / Keep Both / Compare*), and *Operation Journal* history viewer |
+| `IPhoneAndResumableCopier.swift` | Native `ImageCaptureCore` USB iPhone/iPad device browser (`ConnectedIOSDevice`) and two-level resumable copy engine (`ResumableDeviceCopierManager`) with mid-file `.explorer.part` byte-offset resume, `.explorer-copy-resume.json` session persistence, and auto-resume on cable/drive reconnect |
+| `IPhoneCopierViews.swift` | Full *iPhone & Storage Resumable Copier* dashboard (`IPhoneCopierDashboardView`) with USB device/folder selector, mounted storage drive chips, free-space validation, date organization & media filters, live `MB/s` graph, and browsable file catalog with *Already Copied* / *Resumable (.part)* status pills |
 
 ---
 
@@ -44,7 +46,7 @@ Check out **[ROADMAP.md](ROADMAP.md)** for dozens of ready-to-build feature and 
 open "dist/Windows Style Mac Explorer.app"
 ```
 
-### 2. Run the Automated Test Suite (82 Assertions)
+### 2. Run the Automated Test Suite (14 Suites)
 
 Before opening a Pull Request, run the end-to-end test runner and add checks for your new feature in `Tests/run_feature_tests.swift`:
 

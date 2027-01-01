@@ -24,6 +24,7 @@ Below is a curated catalog of **features and advanced engineering projects** you
 - [x] **Visual Transfer Queue Window (Pause / Resume / Throughput Graph):** Floating Windows 10/11-style *Transfer Queue* overlay with live `MB/s` throughput area graph, peak speed, ETA, mid-file chunked pause/resume, and multi-job queue management.
 - [x] **Smart Conflict Resolution Dialog:** Interactive *Replace*, *Skip*, *Keep Both*, and inline *Compare (`SHA-256` Hash & `+/-` Text Diff)* dialog with *"Apply to remaining conflicts"* batch toggle.
 - [x] **Verified Copy Mode (Checksum Integrity):** Post-copy `SHA-256` disk readback verification (`Verify SHA-256` toggle in Ribbon, Menu Bar & Transfer Queue).
+- [x] **Resumable iPhone / iPad & External Storage Copier (Shipped in v2.2!):** Direct USB `ImageCaptureCore` iPhone/iPad + Folder-to-Drive copier with live `MB/s` throughput graph, whole-file instant skip, mid-file `2 MB` chunked `.explorer.part` byte-offset resume, persistent `.explorer-copy-resume.json` manifest, auto-resume on USB/drive reconnect, and automatic `YYYY-MM` / `YYYY/MM` folder organization.
 
 ---
 
