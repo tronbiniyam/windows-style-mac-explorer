@@ -16,7 +16,15 @@ struct IPhoneCopierDashboardView: View {
     }
 
     private var filteredTotalBytes: Int64 {
-        copier.filteredSourceItems.map(\.byteSize).reduce(0, +)
+        copier.filteredTotalBytes
+    }
+
+    private var selectedTotalBytes: Int64 {
+        guard !copier.selectedItemIDs.isEmpty else { return filteredTotalBytes }
+        let ids = copier.selectedItemIDs
+        return copier.allSourceItems.reduce(into: Int64(0)) { acc, it in
+            if ids.contains(it.id) { acc += it.byteSize }
+        }
     }
 
     var body: some View {
@@ -130,9 +138,15 @@ struct IPhoneCopierDashboardView: View {
 
                     if let dev = copier.activeDevice {
                         HStack(spacing: 6) {
-                            Image(systemName: dev.isLocked ? "lock.fill" : "checkmark.circle.fill")
-                                .foregroundStyle(dev.isLocked ? .orange : .green)
-                                .font(.system(size: 11))
+                            if dev.isScanningCatalog {
+                                ProgressView()
+                                    .controlSize(.small)
+                                    .scaleEffect(0.65)
+                            } else {
+                                Image(systemName: dev.isLocked ? "lock.fill" : "checkmark.circle.fill")
+                                    .foregroundStyle(dev.isLocked ? .orange : .green)
+                                    .font(.system(size: 11))
+                            }
                             Text(dev.statusMessage)
                                 .font(.system(size: 11))
                                 .foregroundStyle(dev.isLocked ? .orange : .secondary)
@@ -177,7 +191,8 @@ struct IPhoneCopierDashboardView: View {
     private var destinationCard: some View {
         let volumes = VolumeInfo.mountedVolumes()
         let avail = destinationAvailableBytes
-        let lowSpace = (avail != nil && filteredTotalBytes > (avail ?? 0))
+        let plannedBytes = copier.selectedItemIDs.isEmpty ? filteredTotalBytes : selectedTotalBytes
+        let lowSpace = (avail != nil && plannedBytes > (avail ?? 0))
 
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
@@ -188,7 +203,7 @@ struct IPhoneCopierDashboardView: View {
                 Spacer()
 
                 if let avail {
-                    Text(lowSpace ? "⚠️ Need \(filteredTotalBytes.formatted(.byteCount(style: .file))), \(avail.formatted(.byteCount(style: .file))) free" : "✓ \(avail.formatted(.byteCount(style: .file))) free")
+                    Text(lowSpace ? "⚠️ Need \(plannedBytes.formatted(.byteCount(style: .file))), \(avail.formatted(.byteCount(style: .file))) free" : "✓ \(avail.formatted(.byteCount(style: .file))) free")
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(lowSpace ? .red : .green)
                 }
@@ -272,36 +287,55 @@ struct IPhoneCopierDashboardView: View {
     // MARK: 3. Options & Start / Pause / Resume Action Bar
 
     private var optionsAndActionToolbar: some View {
-        HStack(spacing: 12) {
-            HStack(spacing: 6) {
+        HStack(spacing: 10) {
+            HStack(spacing: 5) {
                 Text("Filter:")
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(.secondary)
+                    .fixedSize()
                 Picker("", selection: $copier.mediaFilter) {
                     ForEach(CopierMediaFilter.allCases) { f in
                         Text(f.rawValue).tag(f)
                     }
                 }
                 .labelsHidden()
-                .frame(width: 185)
+                .frame(width: 170)
             }
 
-            HStack(spacing: 6) {
+            if copier.availableDeviceFolders.count > 2 {
+                HStack(spacing: 5) {
+                    Text("Folder:")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .fixedSize()
+                    Picker("", selection: $copier.deviceFolderFilter) {
+                        ForEach(copier.availableDeviceFolders, id: \.self) { folder in
+                            Text(folder).tag(folder)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 145)
+                }
+            }
+
+            HStack(spacing: 5) {
                 Text("Organize:")
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(.secondary)
+                    .fixedSize()
                 Picker("", selection: $copier.organization) {
                     ForEach(CopierFolderOrganization.allCases) { org in
                         Text(org.rawValue).tag(org)
                     }
                 }
                 .labelsHidden()
-                .frame(width: 185)
+                .frame(width: 175)
             }
 
             Toggle("Auto-resume when reconnected", isOn: $copier.autoResumeOnReconnect)
                 .toggleStyle(.checkbox)
                 .font(.system(size: 11.5))
+                .fixedSize()
 
             Spacer()
 
@@ -337,8 +371,13 @@ struct IPhoneCopierDashboardView: View {
                     Button {
                         copier.startOrResumeCopy(onlySelected: true)
                     } label: {
-                        Label("Copy Selected (\(copier.selectedItemIDs.count))", systemImage: "checkmark.circle")
+                        Label(
+                            "Copy Selected (\(copier.selectedItemIDs.count) • \(selectedTotalBytes.formatted(.byteCount(style: .file))))",
+                            systemImage: "checkmark.circle.fill"
+                        )
                     }
+                    .buttonStyle(.borderedProminent)
+                    .tint(windowsBlue)
                 }
 
                 let isResumeReady: Bool = {
@@ -351,14 +390,16 @@ struct IPhoneCopierDashboardView: View {
                 } label: {
                     Label(
                         isResumeReady
-                            ? "Resume Copy (\(copier.filteredSourceItems.count) remaining)"
-                            : "Start Copy (\(copier.filteredSourceItems.count) files • \(filteredTotalBytes.formatted(.byteCount(style: .file))))",
+                            ? "Resume Copy (\(copier.filteredSourceItems.count.formatted()) remaining)"
+                            : (copier.selectedItemIDs.isEmpty
+                                ? "Start Copy (\(copier.filteredSourceItems.count.formatted()) files • \(filteredTotalBytes.formatted(.byteCount(style: .file))))"
+                                : "Copy All Shown (\(copier.filteredSourceItems.count.formatted()))"),
                         systemImage: isResumeReady ? "play.circle.fill" : "arrow.down.doc.fill"
                     )
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(isResumeReady ? .green : windowsBlue)
-                .disabled(copier.allSourceItems.isEmpty)
+                .tint(isResumeReady ? .green : (copier.selectedItemIDs.isEmpty ? windowsBlue : .secondary))
+                .disabled(copier.filteredSourceItems.isEmpty)
             }
         }
     }
@@ -554,10 +595,10 @@ struct IPhoneCopierDashboardView: View {
         let items = copier.filteredSourceItems
 
         return Group {
-            if copier.runState == .scanning {
+            if copier.runState == .scanning || (copier.activeDevice?.isScanningCatalog == true && items.isEmpty) {
                 VStack(spacing: 10) {
                     ProgressView()
-                    Text("Scanning source files...")
+                    Text(copier.activeDevice?.statusMessage ?? "Scanning source files...")
                         .font(.system(size: 12.5))
                         .foregroundStyle(.secondary)
                 }
@@ -617,13 +658,15 @@ struct IPhoneCopierDashboardView: View {
                         .frame(width: 34, height: 34)
                         .clipShape(RoundedRectangle(cornerRadius: 5))
                 } else {
+                    let badgeColor: Color = item.category == .video ? .purple : (item.category == .audio ? .orange : windowsBlue)
+                    let badgeIcon: String = item.category == .video ? "video.fill" : (item.category == .photo ? "photo" : (item.category == .audio ? "waveform" : "doc.fill"))
                     ZStack {
                         RoundedRectangle(cornerRadius: 5)
-                            .fill(item.category == .video ? Color.purple.opacity(0.14) : windowsBlue.opacity(0.12))
+                            .fill(badgeColor.opacity(0.13))
                             .frame(width: 34, height: 34)
-                        Image(systemName: item.category == .video ? "video.fill" : (item.category == .photo ? "photo" : "doc.fill"))
+                        Image(systemName: badgeIcon)
                             .font(.system(size: 14))
-                            .foregroundStyle(item.category == .video ? .purple : windowsBlue)
+                            .foregroundStyle(badgeColor)
                     }
                 }
             }

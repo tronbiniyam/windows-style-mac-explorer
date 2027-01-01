@@ -68,7 +68,7 @@
 ## Quick Download or Build from Source
 
 ### Option A: Download Prebuilt Universal App (macOS 13.0+, Apple Silicon & Intel)
-1. Download **`Windows-Style-Mac-Explorer-v2.2.0-macOS-Universal.zip`** from the **[Latest GitHub Release](https://github.com/tronbiniyam/windows-style-mac-explorer/releases/latest)**.
+1. Download **`Windows-Style-Mac-Explorer-v2.2.1-macOS-Universal.zip`** from the **[Latest GitHub Release](https://github.com/tronbiniyam/windows-style-mac-explorer/releases/latest)**.
 2. Unzip and move **`Windows Style Mac Explorer.app`** into `/Applications`.
 3. *(First launch of unsigned open-source app)* Right-click the app → **Open** (or run `xattr -dr com.apple.quarantine "/Applications/Windows Style Mac Explorer.app"`).
 
